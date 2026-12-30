@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WIFI-POWER — Control Wi-Fi para Routers Claro</title>
+  <meta name="description" content="Verifica quién está conectado a tu Wi-Fi Claro, detecta intrusos al instante, autoriza tus equipos de confianza y bloquea accesos no autorizados desde Google Chrome.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Portable Download Bar (visible automatically on GitHub Pages) -->
+  <aside id="portable-bar" class="portable-bar hidden" aria-label="Versión portable para Windows">
+    <div class="portable-bar-inner">
+      <div class="portable-bar-copy">
+        <strong id="portable-bar-title">Vista Web desde GitHub (Modo Simulador interactivo)</strong>
+        <span id="portable-bar-desc">Para escanear tu Wi-Fi real de Claro sin instalar nada en Windows, descarga y abre el archivo portable.</span>
+      </div>
+      <div class="portable-bar-actions">
+        <a id="btn-connect-local" class="btn btn-emerald hidden" href="http://127.0.0.1:8787" rel="noopener">
+          Conectar con WIFI-POWER.exe activo
+        </a>
+        <a id="btn-download-exe" class="btn btn-primary" href="https://github.com/yhovelalex-lgtm/WIFI-POWER/releases/latest/download/WIFI-POWER.exe" target="_blank" rel="noopener">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Descargar WIFI-POWER.exe Portable
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Authentication / Lock Screen -->
+  <main id="auth-screen" class="auth-screen hidden">
+    <section class="auth-card" aria-labelledby="auth-heading">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+            <line x1="12" y1="20" x2="12.01" y2="20"/>
+          </svg>
+        </div>
+        <div>
+          <p class="auth-app-name">WIFI-POWER</p>
+          <p class="auth-app-sub">Protección Wi-Fi local para Claro</p>
+        </div>
+      </div>
+
+      <h1 id="auth-heading" class="auth-title">Protege tu panel</h1>
+      <p id="auth-subtitle" class="auth-subtitle">Crea un PIN o contraseña maestra para impedir que intrusos conectados al mismo Wi-Fi abran este panel.</p>
+
+      <form id="auth-form" class="auth-form" autocomplete="off">
+        <label for="auth-pin-input" class="field-label">PIN o contraseña maestra (mínimo 4 caracteres)</label>
+        <input id="auth-pin-input" class="field-input" type="password" inputmode="text" minlength="4" required placeholder="Ej. 4829 o tu clave">
+        <div id="auth-confirm-group" class="hidden">
+          <label for="auth-pin-confirm" class="field-label">Confirmar PIN o contraseña</label>
+          <input id="auth-pin-confirm" class="field-input" type="password" inputmode="text" placeholder="Repite tu PIN">
+        </div>
+        <p id="auth-error" class="inline-error hidden" role="alert"></p>
+        <button id="btn-auth-submit" type="submit" class="btn btn-primary btn-block">Guardar PIN y entrar</button>
+      </form>
+      <p id="auth-foot-note" class="auth-foot-note">Tus credenciales del router Claro se guardarán cifradas con AES-256-GCM en este equipo.</p>
+    </section>
+  </main>
+
+  <!-- Main Application Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-brand">
+          <div class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+              <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+              <line x1="12" y1="20" x2="12.01" y2="20"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="topbar-title">WIFI-POWER</h1>
+            <p id="topbar-subtitle" class="topbar-subtitle">Control Wi-Fi Claro</p>
+          </div>
+        </div>
+
+        <nav class="topbar-actions" aria-label="Herramientas principales">
+          <button id="btn-scan-now" type="button" class="btn btn-topbar-primary">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>Escanear ahora</span>
+          </button>
+          <button id="btn-open-qr" type="button" class="btn btn-topbar-ghost">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="3" height="3"/><line x1="21" y1="14" x2="21" y2="17"/><line x1="14" y1="21" x2="17" y2="21"/><line x1="21" y1="21" x2="21" y2="21"/></svg>
+            <span>Celular (QR)</span>
+          </button>
+          <button id="btn-open-router" type="button" class="btn btn-topbar-ghost">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Router Claro</span>
+          </button>
+          <button id="btn-logout" type="button" class="btn btn-topbar-ghost" title="Cerrar sesión y bloquear panel">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Bloquear</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Intruder Alert Banner (always shown when unknownOnline > 0) -->
+      <section id="intruder-banner" class="alert-banner alert-danger hidden" role="alert" aria-live="assertive">
+        <div class="alert-banner-content">
+          <div class="alert-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </div>
+          <div>
+            <h2 id="intruder-banner-title" class="alert-title">¡INTRUSO / DESCONOCIDO DETECTADO!</h2>
+            <p id="intruder-banner-desc" class="alert-desc">Hay equipos fuera de tu lista de confianza conectados a tu Wi-Fi.</p>
+          </div>
+        </div>
+        <div class="alert-banner-actions">
+          <button id="btn-view-unknowns" type="button" class="btn btn-light">Ver desconocidos</button>
+          <button id="btn-block-all-unknowns" type="button" class="btn btn-danger-solid">Bloquear todos los desconocidos</button>
+        </div>
+      </section>
+
+      <!-- Clean All-Safe Banner (shown when unknownOnline === 0) -->
+      <section id="safe-banner" class="alert-banner alert-safe hidden" aria-live="polite">
+        <div class="alert-banner-content">
+          <div class="alert-icon alert-icon-safe" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+          </div>
+          <div>
+            <h2 class="alert-title">Tu Wi-Fi se ve limpio</h2>
+            <p class="alert-desc">Todos los equipos conectados actualmente pertenecen a tu lista de confianza.</p>
+          </div>
+        </div>
+        <div class="alert-banner-actions">
+          <span id="last-scan-chip" class="meta-chip">Último escaneo: ahora</span>
+        </div>
+      </section>
+
+      <!-- Compact Summary Strip + Fortress Toggle -->
+      <section class="summary-strip" aria-label="Resumen de tu red">
+        <div class="metric-item">
+          <span class="metric-label">Conectados ahora</span>
+          <strong id="stat-online" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item metric-danger">
+          <span class="metric-label">Desconocidos</span>
+          <strong id="stat-unknown" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item metric-safe">
+          <span class="metric-label">De confianza</span>
+          <strong id="stat-trusted" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Bloqueados</span>
+          <strong id="stat-blocked" class="metric-value">0</strong>
+        </div>
+
+        <div class="fortress-control">
+          <div class="fortress-copy">
+            <strong id="policy-mode-label">Lista Negra</strong>
+            <span id="policy-mode-desc">Bloquea intrusos manualmente</span>
+          </div>
+          <label class="switch" for="toggle-fortress" title="Activar Modo Fortaleza (Lista Blanca)">
+            <input id="toggle-fortress" type="checkbox" aria-label="Interruptor de Modo Fortaleza (Lista Blanca)">
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Router Status Line -->
+      <section class="router-strip" aria-label="Estado del router Claro">
+        <div class="router-strip-info">
+          <span id="router-dot" class="status-dot dot-ok" aria-hidden="true"></span>
+          <strong id="router-brand-label">Detectando router Claro…</strong>
+          <span id="router-sync-note" class="router-sync-note">Listo para escanear</span>
+        </div>
+        <div class="router-strip-actions">
+          <a id="router-direct-link" class="text-link" href="http://192.168.100.1" target="_blank" rel="noopener">Abrir panel del router</a>
+          <button id="btn-copy-all-blocked" type="button" class="text-link-btn hidden">Copiar MACs bloqueadas</button>
+        </div>
+      </section>
+
+      <!-- Navigation Tabs + Filter Controls -->
+      <section class="toolbar" aria-label="Filtros y vista">
+        <div class="tabs" role="tablist">
+          <button id="tab-devices" type="button" role="tab" aria-selected="true" class="tab-btn active">Dispositivos</button>
+          <button id="tab-history" type="button" role="tab" aria-selected="false" class="tab-btn">Historial de conexiones</button>
+        </div>
+
+        <div id="device-filters" class="filter-group">
+          <div class="chip-row" role="group" aria-label="Filtrar por estado">
+            <button id="flt-all" type="button" class="filter-chip active" data-filter="all">Todos</button>
+            <button id="flt-unknown" type="button" class="filter-chip" data-filter="unknown">Desconocidos</button>
+            <button id="flt-trusted" type="button" class="filter-chip" data-filter="trusted">Confiables</button>
+            <button id="flt-blocked" type="button" class="filter-chip" data-filter="blocked">Bloqueados</button>
+            <button id="flt-offline" type="button" class="filter-chip" data-filter="offline">Desconectados</button>
+          </div>
+          <input id="search-input" class="search-input" type="search" placeholder="Buscar nombre, marca, IP o MAC…">
+        </div>
+      </section>
+
+      <!-- Toast Feedback Area -->
+      <div id="toast-bar" class="toast-bar hidden" role="status" aria-live="polite"></div>
+
+      <!-- Devices View -->
+      <section id="devices-section" aria-label="Lista de dispositivos">
+        <div id="devices-list" class="device-grid"></div>
+        <div id="devices-empty" class="empty-state hidden">
+          <p>No hay dispositivos en esta categoría por ahora.</p>
+          <button id="btn-empty-reset" type="button" class="btn btn-secondary">Mostrar todos</button>
+        </div>
+      </section>
+
+      <!-- History View -->
+      <section id="history-section" class="hidden" aria-label="Historial de conexiones y eventos">
+        <div class="history-card">
+          <div class="history-header">
+            <h2>Registro de actividad reciente</h2>
+            <p>Aquí ves quién entró, cuándo se detectó un desconocido y las acciones de bloqueo o permiso.</p>
+          </div>
+          <ul id="events-list" class="events-list"></ul>
+          <p id="events-empty" class="empty-inline hidden">Todavía no hay eventos registrados.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>WIFI-POWER v1.0.0 — Diseñado para redes Wi-Fi Claro en Windows y Google Chrome.</span>
+      <span id="footer-mode-tag">Modo local seguro</span>
+    </footer>
+  </div>
+
+  <!-- Modal: Autorizar / Editar Dispositivo -->
+  <div id="modal-trust" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-trust-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-trust-title">Autorizar dispositivo de confianza</h2>
+        <button id="close-modal-trust" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-trust" class="modal-body">
+        <p id="trust-device-meta" class="modal-meta mono"></p>
+        <input id="trust-mac" type="hidden">
+
+        <label for="trust-name" class="field-label">Nombre para reconocerlo fácilmente</label>
+        <input id="trust-name" class="field-input" type="text" required placeholder="Ej. Celular de Mamá, Smart TV Sala">
+
+        <label for="trust-type" class="field-label">Tipo de dispositivo</label>
+        <select id="trust-type" class="field-input">
+          <option value="phone">Celular / Tablet</option>
+          <option value="pc">PC / Laptop</option>
+          <option value="tv">Smart TV / Streaming</option>
+          <option value="console">Consola (PS5 / Xbox / Switch)</option>
+          <option value="iot">Dispositivo del hogar (IoT / Cámara)</option>
+          <option value="router">Router / Repetidor</option>
+          <option value="unknown">Otro</option>
+        </select>
+
+        <label for="trust-notes" class="field-label">Nota opcional (dueño o cuarto)</label>
+        <input id="trust-notes" class="field-input" type="text" placeholder="Ej. Habitación principal">
+
+        <div class="modal-actions">
+          <button id="cancel-modal-trust" type="button" class="btn btn-secondary">Cancelar</button>
+          <button type="submit" class="btn btn-emerald">Guardar en confianza</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Configurar Router Claro -->
+  <div id="modal-router" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-router-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-router-title">Configurar Router Claro</h2>
+        <button id="close-modal-router" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-router" class="modal-body">
+        <p id="router-detected-summary" class="info-box"></p>
+
+        <div class="form-row">
+          <div>
+            <label for="cfg-gateway" class="field-label">IP del router</label>
+            <input id="cfg-gateway" class="field-input mono" type="text" required placeholder="192.168.100.1">
+          </div>
+          <div>
+            <label for="cfg-brand" class="field-label">Marca detectada</label>
+            <select id="cfg-brand" class="field-input">
+              <option value="Huawei">Huawei (Claro Fibra)</option>
+              <option value="Arris">Arris (Claro HFC)</option>
+              <option value="Technicolor">Technicolor</option>
+              <option value="ZTE">ZTE ZXHN</option>
+              <option value="Sagemcom">Sagemcom F@st</option>
+              <option value="Kaon">Kaon</option>
+              <option value="Ubee">Ubee</option>
+              <option value="Claro">Otro / Genérico</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="cfg-username" class="field-label">Usuario administrador del router</label>
+        <input id="cfg-username" class="field-input" type="text" placeholder="Ej. root, admin o el usuario de la etiqueta">
+
+        <label for="cfg-password" class="field-label">Contraseña del router (cifrada con AES-256-GCM)</label>
+        <input id="cfg-password" class="field-input" type="password" placeholder="Déjalo vacío para conservar la clave guardada">
+
+        <label class="checkbox-row" for="cfg-simulator">
+          <input id="cfg-simulator" type="checkbox">
+          <span>Usar <strong>Modo Simulador Claro</strong> (ideal para probar sin afectar mi Wi-Fi)</span>
+        </label>
+
+        <p id="router-test-result" class="inline-note hidden"></p>
+
+        <div class="modal-actions modal-actions-split">
+          <button id="btn-test-router" type="button" class="btn btn-secondary">Probar conexión</button>
+          <div class="btn-group">
+            <button id="cancel-modal-router" type="button" class="btn btn-secondary">Cerrar</button>
+            <button type="submit" class="btn btn-primary">Guardar cifrado</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Vincular Celular con Código QR -->
+  <div id="modal-qr" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-qr-title">
+    <div class="modal-card modal-card-narrow">
+      <div class="modal-head">
+        <h2 id="modal-qr-title">Abrir WIFI-POWER en tu celular</h2>
+        <button id="close-modal-qr" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body qr-body">
+        <p class="modal-desc">Conecta tu celular al mismo Wi-Fi y escanea este código con la cámara para controlar bloqueos desde Chrome móvil.</p>
+        <div id="qr-container" class="qr-box">Generando código QR…</div>
+        <p id="qr-url-label" class="mono qr-url"></p>
+        <p id="qr-note" class="modal-hint">Por seguridad, este código QR es de un solo uso y expira en 5 minutos. Tu celular quedará protegido contra autobloqueos.</p>
+        <div class="modal-actions">
+          <button id="btn-refresh-qr" type="button" class="btn btn-secondary">Generar nuevo QR</button>
+          <button id="btn-close-qr-ok" type="button" class="btn btn-primary">Listo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Asistente Rápido Router Claro (Tier 3 copy-paste fallback) -->
+  <div id="modal-assisted" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-assisted-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-assisted-title">Asistente rápido — Router Claro</h2>
+        <button id="close-modal-assisted" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="assisted-reason" class="info-box"></p>
+        <p class="field-label">Ruta recomendada en tu router <span id="assisted-brand-name">Claro</span>:</p>
+        <p id="assisted-steps" class="steps-box"></p>
+
+        <label class="field-label" for="assisted-mac-colon">Direcciones MAC (formato AA:BB:CC:DD:EE:FF)</label>
+        <div class="copy-row">
+          <textarea id="assisted-mac-colon" class="field-input mono" rows="2" readonly></textarea>
+          <button id="btn-copy-colon" type="button" class="btn btn-secondary">Copiar</button>
+        </div>
+
+        <label class="field-label" for="assisted-mac-dash">Formato alternativo con guiones (Arris / Huawei)</label>
+        <div class="copy-row">
+          <textarea id="assisted-mac-dash" class="field-input mono" rows="2" readonly></textarea>
+          <button id="btn-copy-dash" type="button" class="btn btn-secondary">Copiar</button>
+        </div>
+
+        <div class="modal-actions modal-actions-split">
+          <a id="assisted-open-router" class="btn btn-primary" href="http://192.168.100.1" target="_blank" rel="noopener">Abrir panel del router</a>
+          <button id="btn-close-assisted" type="button" class="btn btn-secondary">Entendido</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmar Modo Fortaleza -->
+  <div id="modal-fortress" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-fortress-title">
+    <div class="modal-card modal-card-narrow">
+      <div class="modal-head">
+        <h2 id="modal-fortress-title">Activar Modo Fortaleza (Lista Blanca)</h2>
+        <button id="close-modal-fortress" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">En <strong>Modo Fortaleza</strong> únicamente se permitirá acceso al Wi-Fi a los equipos marcados como <strong>De Confianza</strong>.</p>
+        <p class="info-box">Protección anti-autobloqueo activa: <strong>esta PC, tu router Claro y tu celular vinculado</strong> siempre permanecerán autorizados.</p>
+        <div class="modal-actions">
+          <button id="cancel-modal-fortress" type="button" class="btn btn-secondary">Cancelar</button>
+          <button id="confirm-modal-fortress" type="button" class="btn btn-primary">Activar Modo Fortaleza</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

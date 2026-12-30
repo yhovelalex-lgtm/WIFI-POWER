@@ -1,0 +1,8 @@
+dist/
+*.exe
+wifi-power-linux
+wifi-power-data.json
+wifi-power-vault.json
+*.tmp
+.DS_Store
+Thumbs.db
