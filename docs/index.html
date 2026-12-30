@@ -120,7 +120,7 @@
         </div>
         <div class="alert-banner-actions">
           <button id="btn-view-unknowns" type="button" class="btn btn-light">Ver desconocidos</button>
-          <button id="btn-block-all-unknowns" type="button" class="btn btn-danger-solid">Bloquear todos los desconocidos</button>
+          <button id="btn-block-all-unknowns" type="button" class="btn btn-danger-solid">Quitar todos los desconocidos</button>
         </div>
       </section>
 
@@ -132,11 +132,67 @@
           </div>
           <div>
             <h2 class="alert-title">Tu Wi-Fi se ve limpio</h2>
-            <p class="alert-desc">Todos los equipos conectados actualmente pertenecen a tu lista de confianza.</p>
+            <p class="alert-desc">Todos los equipos conectados actualmente en tus redes tienen permiso.</p>
           </div>
         </div>
         <div class="alert-banner-actions">
           <span id="last-scan-chip" class="meta-chip">Último escaneo: ahora</span>
+        </div>
+      </section>
+
+      <!-- Router Connect Callout (live mode when router credentials not yet saved) -->
+      <section id="router-connect-callout" class="callout-bar hidden" aria-label="Conectar router Claro">
+        <div>
+          <strong>Conecta tu router Claro para quitar o dar permiso automáticamente</strong>
+          <span>Ingresa el usuario y contraseña de tu router (se cifran con AES-256-GCM) para aplicar cambios directos en <span id="callout-ssids">MERMA 1 y MERMA AC</span>.</span>
+        </div>
+        <button id="btn-callout-connect" type="button" class="btn btn-primary">Conectar Router Claro</button>
+      </section>
+
+      <!-- Dual-Signal Wi-Fi Panel (MERMA 1 + MERMA AC) -->
+      <section id="signals-panel" class="signals-panel" aria-label="Señales de tu Wi-Fi principal">
+        <div class="signals-grid" role="group" aria-label="Filtrar por señal Wi-Fi">
+          <button id="sig-all" type="button" class="signal-card active" data-signal="all">
+            <div class="signal-card-top">
+              <strong class="signal-name">Todas las señales</strong>
+              <span class="signal-band">Wi-Fi Dual + LAN</span>
+            </div>
+            <div class="signal-stats">
+              <span id="sig-all-online">0 conectados</span>
+              <span id="sig-all-unknown" class="signal-unknown hidden">0 sin permiso</span>
+            </div>
+          </button>
+
+          <button id="sig-24" type="button" class="signal-card" data-signal="2.4GHz">
+            <div class="signal-card-top">
+              <strong id="sig-24-name" class="signal-name">MERMA 1</strong>
+              <span class="signal-band">Señal 2.4 GHz</span>
+            </div>
+            <div class="signal-stats">
+              <span id="sig-24-online">0 conectados</span>
+              <span id="sig-24-unknown" class="signal-unknown hidden">0 sin permiso</span>
+            </div>
+          </button>
+
+          <button id="sig-5" type="button" class="signal-card" data-signal="5GHz">
+            <div class="signal-card-top">
+              <strong id="sig-5-name" class="signal-name">MERMA AC</strong>
+              <span class="signal-band">Señal 5 GHz AC</span>
+            </div>
+            <div class="signal-stats">
+              <span id="sig-5-online">0 conectados</span>
+              <span id="sig-5-unknown" class="signal-unknown hidden">0 sin permiso</span>
+            </div>
+          </button>
+        </div>
+
+        <div class="scope-bar">
+          <label for="policy-scope-select" class="scope-label">Al quitar o dar permiso, aplicar en:</label>
+          <select id="policy-scope-select" class="field-input scope-select">
+            <option value="both">MERMA 1 y MERMA AC (Ambas)</option>
+            <option value="2.4GHz">Solo MERMA 1 (2.4 GHz)</option>
+            <option value="5GHz">Solo MERMA AC (5 GHz AC)</option>
+          </select>
         </div>
       </section>
 
@@ -147,22 +203,22 @@
           <strong id="stat-online" class="metric-value">0</strong>
         </div>
         <div class="metric-item metric-danger">
-          <span class="metric-label">Desconocidos</span>
+          <span class="metric-label">Sin permiso</span>
           <strong id="stat-unknown" class="metric-value">0</strong>
         </div>
         <div class="metric-item metric-safe">
-          <span class="metric-label">De confianza</span>
+          <span class="metric-label">Con permiso</span>
           <strong id="stat-trusted" class="metric-value">0</strong>
         </div>
         <div class="metric-item">
-          <span class="metric-label">Bloqueados</span>
+          <span class="metric-label">Quitados</span>
           <strong id="stat-blocked" class="metric-value">0</strong>
         </div>
 
         <div class="fortress-control">
           <div class="fortress-copy">
             <strong id="policy-mode-label">Lista Negra</strong>
-            <span id="policy-mode-desc">Bloquea intrusos manualmente</span>
+            <span id="policy-mode-desc">Quita equipos manualmente</span>
           </div>
           <label class="switch" for="toggle-fortress" title="Activar Modo Fortaleza (Lista Blanca)">
             <input id="toggle-fortress" type="checkbox" aria-label="Interruptor de Modo Fortaleza (Lista Blanca)">
@@ -180,7 +236,7 @@
         </div>
         <div class="router-strip-actions">
           <a id="router-direct-link" class="text-link" href="http://192.168.100.1" target="_blank" rel="noopener">Abrir panel del router</a>
-          <button id="btn-copy-all-blocked" type="button" class="text-link-btn hidden">Copiar MACs bloqueadas</button>
+          <button id="btn-copy-all-blocked" type="button" class="text-link-btn hidden">Copiar MACs quitadas</button>
         </div>
       </section>
 
@@ -194,12 +250,12 @@
         <div id="device-filters" class="filter-group">
           <div class="chip-row" role="group" aria-label="Filtrar por estado">
             <button id="flt-all" type="button" class="filter-chip active" data-filter="all">Todos</button>
-            <button id="flt-unknown" type="button" class="filter-chip" data-filter="unknown">Desconocidos</button>
-            <button id="flt-trusted" type="button" class="filter-chip" data-filter="trusted">Confiables</button>
-            <button id="flt-blocked" type="button" class="filter-chip" data-filter="blocked">Bloqueados</button>
+            <button id="flt-unknown" type="button" class="filter-chip" data-filter="unknown">Sin permiso</button>
+            <button id="flt-trusted" type="button" class="filter-chip" data-filter="trusted">Con permiso</button>
+            <button id="flt-blocked" type="button" class="filter-chip" data-filter="blocked">Quitados</button>
             <button id="flt-offline" type="button" class="filter-chip" data-filter="offline">Desconectados</button>
           </div>
-          <input id="search-input" class="search-input" type="search" placeholder="Buscar nombre, marca, IP o MAC…">
+          <input id="search-input" class="search-input" type="search" placeholder="Buscar nombre, señal, marca, IP o MAC…">
         </div>
       </section>
 
@@ -210,7 +266,7 @@
       <section id="devices-section" aria-label="Lista de dispositivos">
         <div id="devices-list" class="device-grid"></div>
         <div id="devices-empty" class="empty-state hidden">
-          <p>No hay dispositivos en esta categoría por ahora.</p>
+          <p>No hay dispositivos en esta señal o filtro por ahora.</p>
           <button id="btn-empty-reset" type="button" class="btn btn-secondary">Mostrar todos</button>
         </div>
       </section>
@@ -220,7 +276,7 @@
         <div class="history-card">
           <div class="history-header">
             <h2>Registro de actividad reciente</h2>
-            <p>Aquí ves quién entró, cuándo se detectó un desconocido y las acciones de bloqueo o permiso.</p>
+            <p>Aquí ves quién entró, en qué señal y las acciones de quitar acceso o dar permiso.</p>
           </div>
           <ul id="events-list" class="events-list"></ul>
           <p id="events-empty" class="empty-inline hidden">Todavía no hay eventos registrados.</p>
@@ -229,7 +285,7 @@
     </main>
 
     <footer class="app-footer">
-      <span>WIFI-POWER v1.0.0 — Diseñado para redes Wi-Fi Claro en Windows y Google Chrome.</span>
+      <span>WIFI-POWER v1.1.0 — Control dual-band (MERMA 1 + MERMA AC) para routers Claro en Windows y Chrome.</span>
       <span id="footer-mode-tag">Modo local seguro</span>
     </footer>
   </div>
@@ -305,6 +361,17 @@
 
         <label for="cfg-password" class="field-label">Contraseña del router (cifrada con AES-256-GCM)</label>
         <input id="cfg-password" class="field-input" type="password" placeholder="Déjalo vacío para conservar la clave guardada">
+
+        <div class="form-row">
+          <div>
+            <label for="cfg-ssid24" class="field-label">Señal 2.4 GHz</label>
+            <input id="cfg-ssid24" class="field-input" type="text" placeholder="MERMA 1">
+          </div>
+          <div>
+            <label for="cfg-ssid5" class="field-label">Señal 5 GHz AC</label>
+            <input id="cfg-ssid5" class="field-input" type="text" placeholder="MERMA AC">
+          </div>
+        </div>
 
         <label class="checkbox-row" for="cfg-simulator">
           <input id="cfg-simulator" type="checkbox">

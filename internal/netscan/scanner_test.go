@@ -85,3 +85,55 @@ wlan0	0064A8C0	00000000	0001	0	0	600	00FFFFFF	0	0	0
 		t.Fatalf("got %q, want 192.168.100.1", gw)
 	}
 }
+
+func TestParseWindowsNetshDualSignals(t *testing.T) {
+	ifaceOut := `
+Hay 1 interfaz en el sistema:
+
+    Nombre                 : Wi-Fi
+    Estado                 : conectado
+    SSID                   : MERMA AC
+    BSSID                  : 00:18:82:4a:91:05
+    Tipo de radio          : 802.11ac
+    Banda                  : 5 GHz
+    Canal                  : 149
+`
+	cur, ok := ParseNetshInterfaces(ifaceOut)
+	if !ok {
+		t.Fatalf("expected connected interface to parse")
+	}
+	if cur.SSID != "MERMA AC" || cur.ID != "5GHz" || cur.Channel != 149 || !cur.Connected {
+		t.Fatalf("unexpected current signal: %+v", cur)
+	}
+
+	netOut := `
+Nombre de interfaz : Wi-Fi
+Hay 2 redes visibles actualmente.
+
+SSID 1 : MERMA 1
+    Tipo de red            : Infraestructura
+    BSSID 1                : 00:18:82:4a:91:01
+         Tipo de radio     : 802.11n
+         Canal             : 6
+
+SSID 2 : MERMA AC
+    Tipo de red            : Infraestructura
+    BSSID 1                : 00:18:82:4a:91:05
+         Tipo de radio     : 802.11ac
+         Canal             : 149
+`
+	sigs := ParseNetshNetworks(netOut)
+	if len(sigs) != 2 {
+		t.Fatalf("expected 2 signals, got %d: %+v", len(sigs), sigs)
+	}
+	if sigs[0].SSID != "MERMA 1" || sigs[0].ID != "2.4GHz" || sigs[0].Channel != 6 {
+		t.Fatalf("unexpected 2.4GHz signal: %+v", sigs[0])
+	}
+	if sigs[1].SSID != "MERMA AC" || sigs[1].ID != "5GHz" || sigs[1].Channel != 149 {
+		t.Fatalf("unexpected 5GHz signal: %+v", sigs[1])
+	}
+	if bssidPrefix5(sigs[0].BSSID) != bssidPrefix5(sigs[1].BSSID) {
+		t.Fatalf("expected matching BSSID 5-octet prefix for dual-band sibling router")
+	}
+}
+

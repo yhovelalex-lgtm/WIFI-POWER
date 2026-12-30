@@ -22,8 +22,24 @@ const (
 	StatusTrusted = "trusted"
 	StatusBlocked = "blocked"
 
+	ScopeBoth  = "both"
+	Scope24GHz = "2.4GHz"
+	Scope5GHz  = "5GHz"
+
 	maxEvents = 250
 )
+
+// NormalizeScope maps empty/invalid scope inputs safely to ScopeBoth.
+func NormalizeScope(scope string) string {
+	switch strings.TrimSpace(scope) {
+	case Scope24GHz, "2.4", "24", "ssid1":
+		return Scope24GHz
+	case Scope5GHz, "5", "5g", "ac", "ssid5":
+		return Scope5GHz
+	default:
+		return ScopeBoth
+	}
+}
 
 // DeviceRecord represents a discovered or previously seen network device.
 type DeviceRecord struct {
@@ -39,8 +55,11 @@ type DeviceRecord struct {
 	Online          bool   `json:"online"`
 	LatencyMs       int    `json:"latencyMs"`
 	SignalInfo      string `json:"signalInfo,omitempty"`
-	Source          string `json:"source"`          // "lan", "router", "lan+router"
-	RouterSyncState string `json:"routerSyncState"` // "synced", "pending_manual", "local_only"
+	WifiSSID        string `json:"wifiSsid,omitempty"`
+	WifiBand        string `json:"wifiBand,omitempty"`    // "2.4GHz", "5GHz", "LAN"
+	PolicyScope     string `json:"policyScope,omitempty"` // "both", "2.4GHz", "5GHz"
+	Source          string `json:"source"`                // "lan", "router", "lan+router"
+	RouterSyncState string `json:"routerSyncState"`       // "synced", "pending_manual", "local_only"
 	FirstSeen       string `json:"firstSeen"`
 	LastSeen        string `json:"lastSeen"`
 	Notes           string `json:"notes,omitempty"`
@@ -64,6 +83,8 @@ type ObservedHost struct {
 	Hostname   string
 	LatencyMs  int
 	SignalInfo string
+	WifiSSID   string
+	WifiBand   string
 	Source     string // "lan" or "router"
 	IsGateway  bool
 	IsHost     bool
@@ -79,6 +100,10 @@ type Counts struct {
 	TrustedCount  int `json:"trustedCount"`
 	BlockedCount  int `json:"blockedCount"`
 	Randomized    int `json:"randomizedCount"`
+	Band24Online  int `json:"band24Online"`
+	Band24Unknown int `json:"band24Unknown"`
+	Band5Online   int `json:"band5Online"`
+	Band5Unknown  int `json:"band5Unknown"`
 }
 
 type stateFile struct {
@@ -191,6 +216,12 @@ func (s *State) MergeObservations(obs []ObservedHost, protectedMACs map[string]s
 				status = StatusTrusted
 			}
 
+			wifiBand := strings.TrimSpace(h.WifiBand)
+			wifiSSID := strings.TrimSpace(h.WifiSSID)
+			if wifiBand == "" {
+				wifiBand = inferBandFromSignal(h.SignalInfo, wifiSSID)
+			}
+
 			dev = &DeviceRecord{
 				MAC:             mac,
 				IP:              strings.TrimSpace(h.IP),
@@ -204,6 +235,9 @@ func (s *State) MergeObservations(obs []ObservedHost, protectedMACs map[string]s
 				Online:          true,
 				LatencyMs:       h.LatencyMs,
 				SignalInfo:      h.SignalInfo,
+				WifiSSID:        wifiSSID,
+				WifiBand:        wifiBand,
+				PolicyScope:     ScopeBoth,
 				Source:          src,
 				RouterSyncState: "local_only",
 				FirstSeen:       ts,
@@ -262,6 +296,14 @@ func (s *State) MergeObservations(obs []ObservedHost, protectedMACs map[string]s
 			if h.SignalInfo != "" {
 				dev.SignalInfo = h.SignalInfo
 			}
+			if strings.TrimSpace(h.WifiSSID) != "" {
+				dev.WifiSSID = strings.TrimSpace(h.WifiSSID)
+			}
+			if strings.TrimSpace(h.WifiBand) != "" {
+				dev.WifiBand = strings.TrimSpace(h.WifiBand)
+			} else if dev.WifiBand == "" {
+				dev.WifiBand = inferBandFromSignal(dev.SignalInfo, dev.WifiSSID)
+			}
 			dev.LastSeen = ts
 
 			if wasOffline && dev.Status == StatusBlocked {
@@ -295,8 +337,9 @@ func (s *State) MergeObservations(obs []ObservedHost, protectedMACs map[string]s
 	return newlyUnknown, s.saveLocked()
 }
 
-// SetTrusted marks a device as trusted with optional name, category, and notes.
-func (s *State) SetTrusted(mac, customName, deviceType, notes string) (*DeviceRecord, error) {
+// SetTrusted marks a device as trusted with optional name, category, notes, and policy scope.
+// Passing an empty customName enables instant 1-click "Dar permiso" without erasing prior labels.
+func (s *State) SetTrusted(mac, customName, deviceType, notes, scope string) (*DeviceRecord, error) {
 	norm, err := oui.NormalizeMAC(mac)
 	if err != nil {
 		return nil, err
@@ -325,6 +368,7 @@ func (s *State) SetTrusted(mac, customName, deviceType, notes string) (*DeviceRe
 
 	wasBlocked := dev.Status == StatusBlocked
 	dev.Status = StatusTrusted
+	dev.PolicyScope = NormalizeScope(scope)
 	if strings.TrimSpace(customName) != "" {
 		dev.CustomName = strings.TrimSpace(customName)
 	}
@@ -336,10 +380,10 @@ func (s *State) SetTrusted(mac, customName, deviceType, notes string) (*DeviceRe
 	}
 
 	evtType := "trusted"
-	msg := fmt.Sprintf("Dispositivo autorizado en confianza: %s (%s)", displayName(dev), norm)
+	msg := fmt.Sprintf("Permiso concedido en %s: %s (%s)", scopeLabel(dev.PolicyScope), displayName(dev), norm)
 	if wasBlocked {
 		evtType = "unblocked"
-		msg = fmt.Sprintf("Dispositivo desbloqueado y autorizado: %s (%s)", displayName(dev), norm)
+		msg = fmt.Sprintf("Bloqueo retirado y permiso concedido en %s: %s (%s)", scopeLabel(dev.PolicyScope), displayName(dev), norm)
 	}
 	s.appendEventLocked(ConnectionEvent{
 		Timestamp: ts,
@@ -380,7 +424,7 @@ func (s *State) MarkAdminProtected(mac, label string) error {
 }
 
 // SetBlocked blocks a device while refusing to block protected host/router/admin devices.
-func (s *State) SetBlocked(mac string, protectedMACs map[string]string) (*DeviceRecord, error) {
+func (s *State) SetBlocked(mac, scope string, protectedMACs map[string]string) (*DeviceRecord, error) {
 	norm, err := oui.NormalizeMAC(mac)
 	if err != nil {
 		return nil, err
@@ -390,7 +434,7 @@ func (s *State) SetBlocked(mac string, protectedMACs map[string]string) (*Device
 	defer s.mu.Unlock()
 
 	if reason, ok := protectedMACs[norm]; ok {
-		return nil, fmt.Errorf("protección anti-autobloqueo: no puedes bloquear %s (%s)", protectedLabel(reason), norm)
+		return nil, fmt.Errorf("protección anti-autobloqueo: no puedes quitar %s (%s)", protectedLabel(reason), norm)
 	}
 	dev, exists := s.data.Devices[norm]
 	if !exists {
@@ -410,11 +454,13 @@ func (s *State) SetBlocked(mac string, protectedMACs map[string]string) (*Device
 		s.data.Devices[norm] = dev
 	}
 	if dev.ProtectedReason != "" {
-		return nil, fmt.Errorf("protección anti-autobloqueo: no puedes bloquear %s (%s)", protectedLabel(dev.ProtectedReason), norm)
+		return nil, fmt.Errorf("protección anti-autobloqueo: no puedes quitar %s (%s)", protectedLabel(dev.ProtectedReason), norm)
 	}
 
+	normScope := NormalizeScope(scope)
 	ts := time.Now().UTC().Format(time.RFC3339)
 	dev.Status = StatusBlocked
+	dev.PolicyScope = normScope
 	dev.RouterSyncState = "pending_manual"
 	s.appendEventLocked(ConnectionEvent{
 		Timestamp: ts,
@@ -422,7 +468,7 @@ func (s *State) SetBlocked(mac string, protectedMACs map[string]string) (*Device
 		MAC:       norm,
 		Name:      displayName(dev),
 		IP:        dev.IP,
-		Message:   fmt.Sprintf("Acceso bloqueado para: %s (%s)", displayName(dev), norm),
+		Message:   fmt.Sprintf("Quitado del Wi-Fi (%s): %s (%s)", scopeLabel(normScope), displayName(dev), norm),
 	})
 	s.data.UpdatedAt = ts
 	if err := s.saveLocked(); err != nil {
@@ -432,7 +478,7 @@ func (s *State) SetBlocked(mac string, protectedMACs map[string]string) (*Device
 	return &cp, nil
 }
 
-// SetUnblocked moves a blocked device back to trusted (or unknown if keepUnknown is true).
+// SetUnblocked moves a blocked device back to trusted (or unknown if trust is false).
 func (s *State) SetUnblocked(mac string, trust bool) (*DeviceRecord, error) {
 	norm, err := oui.NormalizeMAC(mac)
 	if err != nil {
@@ -450,6 +496,7 @@ func (s *State) SetUnblocked(mac string, trust bool) (*DeviceRecord, error) {
 	} else {
 		dev.Status = StatusUnknown
 	}
+	dev.PolicyScope = ScopeBoth
 	dev.RouterSyncState = "pending_manual"
 	ts := time.Now().UTC().Format(time.RFC3339)
 	s.appendEventLocked(ConnectionEvent{
@@ -469,10 +516,11 @@ func (s *State) SetUnblocked(mac string, trust bool) (*DeviceRecord, error) {
 }
 
 // BlockAllUnknowns blocks every currently unknown non-protected device in one shot.
-func (s *State) BlockAllUnknowns(protectedMACs map[string]string) ([]string, error) {
+func (s *State) BlockAllUnknowns(scope string, protectedMACs map[string]string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	normScope := NormalizeScope(scope)
 	ts := time.Now().UTC().Format(time.RFC3339)
 	var blocked []string
 	for mac, dev := range s.data.Devices {
@@ -483,6 +531,7 @@ func (s *State) BlockAllUnknowns(protectedMACs map[string]string) ([]string, err
 			continue
 		}
 		dev.Status = StatusBlocked
+		dev.PolicyScope = normScope
 		dev.RouterSyncState = "pending_manual"
 		blocked = append(blocked, mac)
 		s.appendEventLocked(ConnectionEvent{
@@ -491,7 +540,7 @@ func (s *State) BlockAllUnknowns(protectedMACs map[string]string) ([]string, err
 			MAC:       mac,
 			Name:      displayName(dev),
 			IP:        dev.IP,
-			Message:   fmt.Sprintf("Bloqueo masivo aplicado a intruso: %s (%s)", displayName(dev), mac),
+			Message:   fmt.Sprintf("Quitado masivamente (%s): %s (%s)", scopeLabel(normScope), displayName(dev), mac),
 		})
 	}
 	sort.Strings(blocked)
@@ -597,6 +646,33 @@ func (s *State) PolicySnapshot() (mode string, blockedMACs, trustedMACs []string
 	return mode, blockedMACs, trustedMACs
 }
 
+// BlockedByMAC returns a map of blocked MAC addresses to their PolicyScope ("both", "2.4GHz", "5GHz").
+func (s *State) BlockedByMAC() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]string)
+	for mac, dev := range s.data.Devices {
+		if dev.Status == StatusBlocked {
+			out[mac] = NormalizeScope(dev.PolicyScope)
+		}
+	}
+	return out
+}
+
+// SetOnline updates the online status of a specific MAC (used after confirmed router removal/restore).
+func (s *State) SetOnline(mac string, online bool) {
+	norm, err := oui.NormalizeMAC(mac)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if dev, ok := s.data.Devices[norm]; ok {
+		dev.Online = online
+		_ = s.saveLocked()
+	}
+}
+
 // Snapshot returns sorted devices, counts, recent events, and policy metadata.
 func (s *State) Snapshot() (filterMode string, devices []DeviceRecord, counts Counts, events []ConnectionEvent, updatedAt string) {
 	s.mu.RLock()
@@ -613,6 +689,18 @@ func (s *State) Snapshot() (filterMode string, devices []DeviceRecord, counts Co
 			counts.TotalOnline++
 			if cp.Status == StatusUnknown {
 				counts.UnknownOnline++
+			}
+			switch cp.WifiBand {
+			case Scope24GHz:
+				counts.Band24Online++
+				if cp.Status == StatusUnknown {
+					counts.Band24Unknown++
+				}
+			case Scope5GHz:
+				counts.Band5Online++
+				if cp.Status == StatusUnknown {
+					counts.Band5Unknown++
+				}
 			}
 		}
 		counts.TotalKnown++
@@ -729,3 +817,29 @@ func displayName(d *DeviceRecord) string {
 	}
 	return "Equipo " + d.IP
 }
+
+func scopeLabel(scope string) string {
+	switch NormalizeScope(scope) {
+	case Scope24GHz:
+		return "2.4 GHz"
+	case Scope5GHz:
+		return "5 GHz AC"
+	default:
+		return "ambas señales"
+	}
+}
+
+func inferBandFromSignal(signalInfo, wifiSSID string) string {
+	corpus := strings.ToLower(signalInfo + " " + wifiSSID)
+	switch {
+	case strings.Contains(corpus, "5 ghz") || strings.Contains(corpus, "5ghz") || strings.Contains(corpus, "802.11ac") || strings.Contains(corpus, " ac") || strings.Contains(corpus, "ssid-5") || strings.Contains(corpus, "ssid5"):
+		return Scope5GHz
+	case strings.Contains(corpus, "2.4") || strings.Contains(corpus, "ssid-1") || strings.Contains(corpus, "ssid1"):
+		return Scope24GHz
+	case strings.Contains(corpus, "cable") || strings.Contains(corpus, "ethernet") || strings.Contains(corpus, "lan"):
+		return "LAN"
+	default:
+		return ""
+	}
+}
+

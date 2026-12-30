@@ -12,10 +12,11 @@
     dashboard: null,
     activeTab: 'devices',
     activeFilter: 'all',
+    activeSignal: 'all', // "all", "2.4GHz", "5GHz"
+    policyScope: 'both', // "both", "2.4GHz", "5GHz"
     search: '',
     toastTimer: null,
     lastAssisted: null,
-    // Client-side simulator state used exclusively when opened on GitHub Pages
     demoData: null,
   };
 
@@ -51,6 +52,21 @@
     admin_device: 'Tu Celular Vinculado',
   };
 
+  function getSSIDNames() {
+    const sigs = state.dashboard?.signals || [];
+    const r = state.dashboard?.router || {};
+    const s24 = sigs.find((s) => s.id === '2.4GHz')?.ssid || r.ssid24 || 'MERMA 1';
+    const s5 = sigs.find((s) => s.id === '5GHz')?.ssid || r.ssid5 || 'MERMA AC';
+    return { s24, s5 };
+  }
+
+  function scopeText(scope) {
+    const { s24, s5 } = getSSIDNames();
+    if (scope === '2.4GHz') return `${s24} (2.4 GHz)`;
+    if (scope === '5GHz') return `${s5} (5 GHz AC)`;
+    return `${s24} y ${s5}`;
+  }
+
   // ---------- Environment Detection ----------
   function isLocalServedHost() {
     const h = window.location.hostname;
@@ -65,10 +81,7 @@
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 1200);
     try {
-      const res = await fetch(`${LOCAL_BRIDGE_ORIGIN}/api/health`, {
-        signal: ctrl.signal,
-        mode: 'cors',
-      });
+      const res = await fetch(`${LOCAL_BRIDGE_ORIGIN}/api/health`, { signal: ctrl.signal, mode: 'cors' });
       if (!res.ok) return false;
       const data = await res.json();
       return Boolean(data && data.ok && data.app === 'wifi-power');
@@ -84,8 +97,13 @@
     const now = new Date();
     const ago = (mins) => new Date(now.getTime() - mins * 60000).toISOString();
     state.demoData = {
-      version: '1.0.0',
+      version: '1.1.0',
       simulator: true,
+      routerConnected: true,
+      signals: [
+        { id: '2.4GHz', ssid: 'MERMA 1', band: '2.4 GHz', connected: true },
+        { id: '5GHz', ssid: 'MERMA AC', band: '5 GHz AC', connected: true },
+      ],
       filterMode: 'blacklist',
       lastScanAt: now.toISOString(),
       lanUrl: 'http://192.168.100.10:8787',
@@ -99,9 +117,11 @@
         gatewayIp: '192.168.100.1',
         url: 'http://192.168.100.1',
         brand: 'Huawei',
-        model: 'HG8245Q2 (Simulador Web GitHub)',
+        model: 'HG8245Q2 (Simulador Dual-Band)',
+        ssid24: 'MERMA 1',
+        ssid5: 'MERMA AC',
         reachable: true,
-        menuSteps: 'Avanzado → Seguridad → Filtro MAC Wi-Fi → Lista Negra / Lista Blanca.',
+        menuSteps: 'Avanzado → Seguridad → Filtro MAC Wi-Fi → Aplicar en MERMA 1 (SSID-1) y MERMA AC (SSID-5).',
       },
       routerSaved: {
         configured: true,
@@ -110,22 +130,24 @@
         brand: 'Huawei',
         model: 'HG8245Q2',
         username: 'root',
+        ssid24: 'MERMA 1',
+        ssid5: 'MERMA AC',
         useSimulator: true,
       },
-      syncNote: 'Vista previa interactiva desde GitHub Pages. Descarga WIFI-POWER.exe para escanear tu Wi-Fi real.',
+      syncNote: 'Simulador interactivo (MERMA 1 + MERMA AC). Descarga WIFI-POWER.exe para controlar tu router real.',
       devices: [
-        { mac: '14:F6:5A:99:4E:72', ip: '192.168.100.37', hostname: 'Redmi-Note-12', customName: '', deviceType: 'phone', vendor: 'Xiaomi', isRandomized: false, status: 'unknown', online: true, latencyMs: 28, signalInfo: 'Wi-Fi 2.4 GHz (-71 dBm)', source: 'router', routerSyncState: 'local_only', firstSeen: ago(18), lastSeen: ago(0) },
-        { mac: 'DA:4E:91:7B:23:C5', ip: '192.168.100.43', hostname: '', customName: '', deviceType: 'phone', vendor: 'Dirección MAC Privada / Aleatoria', isRandomized: true, status: 'unknown', online: true, latencyMs: 39, signalInfo: 'Wi-Fi 2.4 GHz (-76 dBm)', source: 'lan', routerSyncState: 'local_only', firstSeen: ago(6), lastSeen: ago(0) },
-        { mac: '00:18:82:4A:91:01', ip: '192.168.100.1', hostname: 'claro-hg8245q2', customName: 'Router Claro Principal', deviceType: 'router', vendor: 'Huawei', isRandomized: false, status: 'trusted', protectedReason: 'gateway_router', online: true, latencyMs: 1, signalInfo: 'Fibra Óptica ONT', source: 'router', routerSyncState: 'synced', firstSeen: ago(480), lastSeen: ago(0) },
-        { mac: 'F4:8C:50:22:18:9A', ip: '192.168.100.10', hostname: 'DESKTOP-CASA-WIN11', customName: 'Esta PC (Administrador)', deviceType: 'pc', vendor: 'Intel', isRandomized: false, status: 'trusted', protectedReason: 'host_pc', online: true, latencyMs: 0, signalInfo: 'Wi-Fi 5 GHz (-42 dBm)', source: 'lan', routerSyncState: 'synced', firstSeen: ago(480), lastSeen: ago(0) },
-        { mac: '78:5D:C8:11:44:20', ip: '192.168.100.14', hostname: 'LGwebOSTV-Sala', customName: 'Smart TV LG Sala', deviceType: 'tv', vendor: 'LG Electronics', isRandomized: false, status: 'trusted', online: true, latencyMs: 6, signalInfo: 'Wi-Fi 5 GHz (-51 dBm)', source: 'router', routerSyncState: 'synced', firstSeen: ago(480), lastSeen: ago(0) },
-        { mac: '90:18:7C:65:B2:11', ip: '192.168.100.18', hostname: 'Galaxy-A54-Mama', customName: 'Celular Samsung de Mamá', deviceType: 'phone', vendor: 'Samsung', isRandomized: false, status: 'trusted', online: true, latencyMs: 12, signalInfo: 'Wi-Fi 2.4 GHz (-58 dBm)', source: 'router', routerSyncState: 'synced', firstSeen: ago(360), lastSeen: ago(0) },
-        { mac: 'A4:83:E7:33:C0:44', ip: '192.168.100.21', hostname: 'iPhone-Admin', customName: 'Celular Vinculado (Admin)', deviceType: 'phone', vendor: 'Apple', isRandomized: false, status: 'trusted', protectedReason: 'admin_device', online: true, latencyMs: 9, signalInfo: 'Wi-Fi 5 GHz (-48 dBm)', source: 'router', routerSyncState: 'synced', firstSeen: ago(240), lastSeen: ago(0) },
-        { mac: 'F8:46:1C:77:09:3E', ip: '192.168.100.24', hostname: 'PS5-Sala', customName: 'PlayStation 5', deviceType: 'console', vendor: 'Sony Interactive (PlayStation)', isRandomized: false, status: 'trusted', online: true, latencyMs: 4, signalInfo: 'Wi-Fi 5 GHz (-46 dBm)', source: 'router', routerSyncState: 'synced', firstSeen: ago(190), lastSeen: ago(0) },
+        { mac: '14:F6:5A:99:4E:72', ip: '192.168.100.37', hostname: 'Redmi-Note-12', customName: '', deviceType: 'phone', vendor: 'Xiaomi', isRandomized: false, status: 'unknown', online: true, latencyMs: 28, signalInfo: 'MERMA 1 · Wi-Fi 2.4 GHz (-71 dBm)', wifiSsid: 'MERMA 1', wifiBand: '2.4GHz', policyScope: 'both', source: 'router', routerSyncState: 'local_only', firstSeen: ago(18), lastSeen: ago(0) },
+        { mac: 'DA:4E:91:7B:23:C5', ip: '192.168.100.43', hostname: '', customName: '', deviceType: 'phone', vendor: 'Dirección MAC Privada / Aleatoria', isRandomized: true, status: 'unknown', online: true, latencyMs: 39, signalInfo: 'MERMA AC · Wi-Fi 5 GHz (-76 dBm)', wifiSsid: 'MERMA AC', wifiBand: '5GHz', policyScope: 'both', source: 'lan', routerSyncState: 'local_only', firstSeen: ago(6), lastSeen: ago(0) },
+        { mac: '00:18:82:4A:91:01', ip: '192.168.100.1', hostname: 'claro-hg8245q2', customName: 'Router Claro Principal', deviceType: 'router', vendor: 'Huawei', isRandomized: false, status: 'trusted', protectedReason: 'gateway_router', online: true, latencyMs: 1, signalInfo: 'Fibra Óptica ONT', wifiSsid: 'Router Principal', wifiBand: 'LAN', policyScope: 'both', source: 'router', routerSyncState: 'synced', firstSeen: ago(480), lastSeen: ago(0) },
+        { mac: 'F4:8C:50:22:18:9A', ip: '192.168.100.10', hostname: 'DESKTOP-CASA-WIN11', customName: 'Esta PC (Administrador)', deviceType: 'pc', vendor: 'Intel', isRandomized: false, status: 'trusted', protectedReason: 'host_pc', online: true, latencyMs: 0, signalInfo: 'MERMA AC · Wi-Fi 5 GHz (-42 dBm)', wifiSsid: 'MERMA AC', wifiBand: '5GHz', policyScope: 'both', source: 'lan', routerSyncState: 'synced', firstSeen: ago(480), lastSeen: ago(0) },
+        { mac: '78:5D:C8:11:44:20', ip: '192.168.100.14', hostname: 'LGwebOSTV-Sala', customName: 'Smart TV LG Sala', deviceType: 'tv', vendor: 'LG Electronics', isRandomized: false, status: 'trusted', online: true, latencyMs: 6, signalInfo: 'MERMA AC · Wi-Fi 5 GHz (-51 dBm)', wifiSsid: 'MERMA AC', wifiBand: '5GHz', policyScope: 'both', source: 'router', routerSyncState: 'synced', firstSeen: ago(480), lastSeen: ago(0) },
+        { mac: '90:18:7C:65:B2:11', ip: '192.168.100.18', hostname: 'Galaxy-A54-Mama', customName: 'Celular Samsung de Mamá', deviceType: 'phone', vendor: 'Samsung', isRandomized: false, status: 'trusted', online: true, latencyMs: 12, signalInfo: 'MERMA 1 · Wi-Fi 2.4 GHz (-58 dBm)', wifiSsid: 'MERMA 1', wifiBand: '2.4GHz', policyScope: 'both', source: 'router', routerSyncState: 'synced', firstSeen: ago(360), lastSeen: ago(0) },
+        { mac: 'A4:83:E7:33:C0:44', ip: '192.168.100.21', hostname: 'iPhone-Admin', customName: 'Celular Vinculado (Admin)', deviceType: 'phone', vendor: 'Apple', isRandomized: false, status: 'trusted', protectedReason: 'admin_device', online: true, latencyMs: 9, signalInfo: 'MERMA AC · Wi-Fi 5 GHz (-48 dBm)', wifiSsid: 'MERMA AC', wifiBand: '5GHz', policyScope: 'both', source: 'router', routerSyncState: 'synced', firstSeen: ago(240), lastSeen: ago(0) },
+        { mac: 'F8:46:1C:77:09:3E', ip: '192.168.100.24', hostname: 'PS5-Sala', customName: 'PlayStation 5', deviceType: 'console', vendor: 'Sony Interactive (PlayStation)', isRandomized: false, status: 'trusted', online: true, latencyMs: 4, signalInfo: 'MERMA AC · Wi-Fi 5 GHz (-46 dBm)', wifiSsid: 'MERMA AC', wifiBand: '5GHz', policyScope: 'both', source: 'router', routerSyncState: 'synced', firstSeen: ago(190), lastSeen: ago(0) },
       ],
       events: [
-        { id: 'e1', timestamp: ago(6), type: 'new_unknown', message: '¡Nuevo dispositivo desconocido conectado! (Dirección MAC Privada / Aleatoria — DA:4E:91:7B:23:C5)' },
-        { id: 'e2', timestamp: ago(18), type: 'new_unknown', message: '¡Nuevo dispositivo desconocido conectado! (Redmi-Note-12 — 14:F6:5A:99:4E:72)' },
+        { id: 'e1', timestamp: ago(6), type: 'new_unknown', message: '¡Nuevo equipo sin permiso en MERMA AC! (Dirección MAC Privada / Aleatoria — DA:4E:91:7B:23:C5)' },
+        { id: 'e2', timestamp: ago(18), type: 'new_unknown', message: '¡Nuevo equipo sin permiso en MERMA 1! (Redmi-Note-12 — 14:F6:5A:99:4E:72)' },
         { id: 'e3', timestamp: ago(240), type: 'trusted', message: 'Equipo protegido vinculado: Celular Vinculado (Admin) (192.168.100.21)' },
       ],
     };
@@ -134,12 +156,25 @@
 
   function recomputeDemoCounts() {
     const d = state.demoData;
-    const c = { totalOnline: 0, totalKnown: d.devices.length, unknownOnline: 0, unknownTotal: 0, trustedCount: 0, blockedCount: 0, randomizedCount: 0 };
+    const c = {
+      totalOnline: 0, totalKnown: d.devices.length,
+      unknownOnline: 0, unknownTotal: 0,
+      trustedCount: 0, blockedCount: 0, randomizedCount: 0,
+      band24Online: 0, band24Unknown: 0,
+      band5Online: 0, band5Unknown: 0,
+    };
     for (const dev of d.devices) {
       if (dev.online) {
         c.totalOnline++;
         if (dev.status === 'unknown') c.unknownOnline++;
         if (dev.isRandomized) c.randomizedCount++;
+        if (dev.wifiBand === '2.4GHz') {
+          c.band24Online++;
+          if (dev.status === 'unknown') c.band24Unknown++;
+        } else if (dev.wifiBand === '5GHz') {
+          c.band5Online++;
+          if (dev.status === 'unknown') c.band5Unknown++;
+        }
       }
       if (dev.status === 'unknown') c.unknownTotal++;
       if (dev.status === 'trusted') c.trustedCount++;
@@ -185,7 +220,6 @@
     bindEvents();
 
     if (!isLocalServedHost()) {
-      // GitHub Pages mode: show portable download bar, probe running local binary
       $('portable-bar').classList.remove('hidden');
       state.isRemotePreview = true;
       initBrowserDemoData();
@@ -203,7 +237,6 @@
       return;
     }
 
-    // Local portable .exe mode (PC or QR-paired smartphone)
     const params = new URLSearchParams(window.location.search);
     const pairCode = params.get('pair');
     if (pairCode) {
@@ -231,7 +264,7 @@
       } else {
         showAuthScreen(status.configured, '');
       }
-    } catch (err) {
+    } catch {
       showAuthScreen(true, 'No se pudo conectar con el servicio local de WIFI-POWER.');
     }
   }
@@ -250,7 +283,7 @@
     $('auth-pin-confirm').value = '';
     if (configured) {
       $('auth-heading').textContent = 'Desbloquear WIFI-POWER';
-      $('auth-subtitle').textContent = 'Ingresa tu PIN o contraseña maestra para ver y controlar tu red Wi-Fi.';
+      $('auth-subtitle').textContent = 'Ingresa tu PIN o contraseña maestra para ver y controlar tus redes Wi-Fi.';
       $('auth-confirm-group').classList.add('hidden');
       $('btn-auth-submit').textContent = 'Entrar al panel';
     } else {
@@ -285,21 +318,56 @@
     const d = state.dashboard;
     if (!d) return;
 
-    const counts = d.counts || { totalOnline: 0, unknownOnline: 0, trustedCount: 0, blockedCount: 0 };
+    const { s24, s5 } = getSSIDNames();
+    const counts = d.counts || {
+      totalOnline: 0, unknownOnline: 0, trustedCount: 0, blockedCount: 0,
+      band24Online: 0, band24Unknown: 0, band5Online: 0, band5Unknown: 0,
+    };
+
     $('stat-online').textContent = counts.totalOnline;
     $('stat-unknown').textContent = counts.unknownOnline;
     $('stat-trusted').textContent = counts.trustedCount;
     $('stat-blocked').textContent = counts.blockedCount;
 
-    // Dynamic browser tab title so user spots intruders immediately
+    // Dual-signal cards (MERMA 1 + MERMA AC)
+    $('sig-24-name').textContent = s24;
+    $('sig-5-name').textContent = s5;
+    $('callout-ssids').textContent = `${s24} y ${s5}`;
+
+    const setSignalCounter = (onlineId, unkId, online, unknown) => {
+      $(onlineId).textContent = `${online} conectado${online === 1 ? '' : 's'}`;
+      const uEl = $(unkId);
+      if (unknown > 0) {
+        uEl.textContent = `${unknown} sin permiso`;
+        uEl.classList.remove('hidden');
+      } else {
+        uEl.classList.add('hidden');
+      }
+    };
+    setSignalCounter('sig-all-online', 'sig-all-unknown', counts.totalOnline, counts.unknownOnline);
+    setSignalCounter('sig-24-online', 'sig-24-unknown', counts.band24Online || 0, counts.band24Unknown || 0);
+    setSignalCounter('sig-5-online', 'sig-5-unknown', counts.band5Online || 0, counts.band5Unknown || 0);
+
+    // Sync scope selector option labels dynamically
+    const sel = $('policy-scope-select');
+    sel.options[0].textContent = `${s24} y ${s5} (Ambas)`;
+    sel.options[1].textContent = `Solo ${s24} (2.4 GHz)`;
+    sel.options[2].textContent = `Solo ${s5} (5 GHz AC)`;
+    sel.value = state.policyScope;
+
+    // Show router connect callout in live mode when credentials aren't saved yet
+    const needsRouterCreds = !state.isRemotePreview && !d.simulator && !d.routerConnected;
+    $('router-connect-callout').classList.toggle('hidden', !needsRouterCreds);
+
+    // Dynamic browser tab title & intruder banner
     if (counts.unknownOnline > 0) {
       document.title = `(${counts.unknownOnline} ${counts.unknownOnline === 1 ? 'INTRUSO' : 'INTRUSOS'}) WIFI-POWER`;
       $('intruder-banner').classList.remove('hidden');
       $('safe-banner').classList.add('hidden');
       $('intruder-banner-title').textContent = counts.unknownOnline === 1
-        ? '¡INTRUSO / DESCONOCIDO DETECTADO!'
-        : `¡${counts.unknownOnline} INTRUSOS / DESCONOCIDOS DETECTADOS!`;
-      $('intruder-banner-desc').textContent = 'Hay equipos conectados a tu Wi-Fi que no están en tu lista de confianza. Revisa sus marcas o bloquéalos.';
+        ? '¡INTRUSO / SIN PERMISO DETECTADO!'
+        : `¡${counts.unknownOnline} EQUIPOS SIN PERMISO DETECTADOS!`;
+      $('intruder-banner-desc').textContent = `Hay equipos fuera de tu lista en ${s24} / ${s5}. Puedes darles permiso o quitarlos del Wi-Fi en 1 clic.`;
     } else {
       document.title = 'WIFI-POWER — Red limpia';
       $('intruder-banner').classList.add('hidden');
@@ -315,16 +383,16 @@
     $('toggle-fortress').checked = isWL;
     $('policy-mode-label').textContent = isWL ? 'Modo Fortaleza' : 'Lista Negra';
     $('policy-mode-desc').textContent = isWL
-      ? 'Solo equipos de confianza'
-      : 'Bloquea intrusos manualmente';
+      ? 'Solo equipos con permiso'
+      : 'Quita equipos manualmente';
 
     // Topbar & Router status
     const router = d.router || {};
     const gw = router.gatewayIp || (d.network && d.network.gatewayIp) || '192.168.100.1';
     const routerURL = router.url || `http://${gw}`;
     $('topbar-subtitle').textContent = d.simulator
-      ? 'Simulador Claro Huawei HG8245Q2'
-      : `Router Claro ${router.brand || ''} · ${gw}`;
+      ? `Simulador Claro · ${s24} + ${s5}`
+      : `Router Claro ${router.brand || ''} · ${s24} + ${s5}`;
     $('router-brand-label').textContent = router.brand
       ? `${router.brand} · ${router.model || gw}`
       : `Router ${gw}`;
@@ -346,14 +414,16 @@
     const emptyEl = $('devices-empty');
     if (!d || !Array.isArray(d.devices)) return;
 
+    const { s24, s5 } = getSSIDNames();
     const q = state.search.trim().toLowerCase();
     const filtered = d.devices.filter((dev) => {
+      if (state.activeSignal !== 'all' && dev.wifiBand !== state.activeSignal) return false;
       if (state.activeFilter === 'unknown' && dev.status !== 'unknown') return false;
       if (state.activeFilter === 'trusted' && dev.status !== 'trusted') return false;
       if (state.activeFilter === 'blocked' && dev.status !== 'blocked') return false;
       if (state.activeFilter === 'offline' && dev.online) return false;
       if (q) {
-        const hay = `${dev.customName} ${dev.hostname} ${dev.vendor} ${dev.ip} ${dev.mac} ${dev.notes || ''}`.toLowerCase();
+        const hay = `${dev.customName} ${dev.hostname} ${dev.vendor} ${dev.wifiSsid || ''} ${dev.wifiBand || ''} ${dev.ip} ${dev.mac} ${dev.notes || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -371,38 +441,52 @@
       const icon = DEVICE_ICONS[dev.deviceType] || DEVICE_ICONS.unknown;
       const typeLabel = DEVICE_TYPE_LABELS[dev.deviceType] || 'Equipo';
       const statusBadge = dev.status === 'unknown'
-        ? '<span class="badge badge-unknown">Desconocido</span>'
+        ? '<span class="badge badge-unknown">Sin permiso</span>'
         : dev.status === 'blocked'
-          ? '<span class="badge badge-blocked">Bloqueado</span>'
-          : '<span class="badge badge-trusted">Confiable</span>';
+          ? '<span class="badge badge-blocked">Quitado</span>'
+          : '<span class="badge badge-trusted">Con permiso</span>';
+
+      // Signal badge (MERMA 1 / MERMA AC / Cable LAN)
+      let signalBadge = '';
+      if (dev.wifiBand === '2.4GHz') {
+        signalBadge = `<span class="badge badge-signal-24">${escapeHTML(dev.wifiSsid || s24)} · 2.4 GHz</span>`;
+      } else if (dev.wifiBand === '5GHz') {
+        signalBadge = `<span class="badge badge-signal-5">${escapeHTML(dev.wifiSsid || s5)} · 5 GHz</span>`;
+      } else if (dev.wifiBand === 'LAN') {
+        signalBadge = '<span class="badge badge-signal-lan">Cable LAN</span>';
+      }
+
+      const syncBadge = dev.status === 'blocked'
+        ? (dev.routerSyncState === 'synced'
+          ? '<span class="badge badge-sync-ok">Aplicado en router</span>'
+          : '<span class="badge badge-sync-pending">Pendiente en router</span>')
+        : '';
+
       const protectedBadge = dev.protectedReason
         ? `<span class="badge badge-protected">${escapeHTML(PROTECTED_LABELS[dev.protectedReason] || 'Protegido')}</span>`
         : '';
       const randomBadge = dev.isRandomized
-        ? '<span class="badge badge-random" title="Este celular o laptop usa una dirección MAC aleatoria/privada para ocultar su marca real. Identifícalo por su horario o desconectando tus equipos.">MAC aleatoria</span>'
+        ? '<span class="badge badge-random" title="Este celular o laptop usa una dirección MAC aleatoria/privada para ocultar su marca real.">MAC aleatoria</span>'
         : '';
       const offlineBadge = !dev.online ? '<span class="badge badge-offline">Desconectado</span>' : '';
       const pingText = dev.online && dev.latencyMs >= 0 ? `${dev.latencyMs} ms` : '—';
-      const signalText = dev.signalInfo ? ` · ${escapeHTML(dev.signalInfo)}` : '';
-      const syncHint = dev.status === 'blocked' && dev.routerSyncState === 'pending_manual'
-        ? ' · Pendiente confirmar en router'
-        : '';
 
       let actions = '';
       if (dev.status === 'unknown') {
         actions = `
-          <button type="button" class="btn btn-emerald-outline" data-action="trust" data-mac="${escapeHTML(dev.mac)}">Autorizar (Es mío)</button>
-          <button type="button" class="btn btn-danger-solid" data-action="block" data-mac="${escapeHTML(dev.mac)}">Bloquear acceso</button>
+          <button type="button" class="btn btn-emerald" data-action="quick-trust" data-mac="${escapeHTML(dev.mac)}">Dar permiso</button>
+          <button type="button" class="btn btn-danger-solid" data-action="block" data-mac="${escapeHTML(dev.mac)}">Quitar del Wi-Fi</button>
+          <button type="button" class="btn btn-secondary" data-action="edit" data-mac="${escapeHTML(dev.mac)}">Poner nombre</button>
         `;
       } else if (dev.status === 'blocked') {
         actions = `
-          <button type="button" class="btn btn-secondary" data-action="unblock" data-mac="${escapeHTML(dev.mac)}">Quitar bloqueo</button>
-          <button type="button" class="btn btn-emerald-outline" data-action="trust" data-mac="${escapeHTML(dev.mac)}">Autorizar</button>
+          <button type="button" class="btn btn-emerald" data-action="quick-trust" data-mac="${escapeHTML(dev.mac)}">Dar permiso</button>
+          <button type="button" class="btn btn-secondary" data-action="edit" data-mac="${escapeHTML(dev.mac)}">Editar nombre</button>
         `;
       } else {
         actions = `<button type="button" class="btn btn-secondary" data-action="edit" data-mac="${escapeHTML(dev.mac)}">Editar nombre</button>`;
         if (!dev.protectedReason) {
-          actions += `<button type="button" class="btn btn-danger-outline" data-action="block" data-mac="${escapeHTML(dev.mac)}">Bloquear</button>`;
+          actions += `<button type="button" class="btn btn-danger-outline" data-action="block" data-mac="${escapeHTML(dev.mac)}">Quitar del Wi-Fi</button>`;
         }
       }
 
@@ -414,19 +498,22 @@
               <div class="device-title-row">
                 <h3 class="device-name">${escapeHTML(displayName)}</h3>
                 ${statusBadge}
+                ${signalBadge}
                 ${protectedBadge}
                 ${randomBadge}
+                ${syncBadge}
                 ${offlineBadge}
               </div>
               <div class="device-meta-row">
                 <span>${escapeHTML(dev.vendor || 'Fabricante desconocido')} · ${escapeHTML(typeLabel)}</span>
                 <span class="mono">${escapeHTML(dev.ip || 'Sin IP')}</span>
                 <button type="button" class="mac-copy-btn" data-action="copy-mac" data-mac="${escapeHTML(dev.mac)}" title="Copiar dirección MAC">${escapeHTML(dev.mac)}</button>
-                <span>Ping: ${escapeHTML(pingText)}${signalText}</span>
+                <span>Ping: ${escapeHTML(pingText)}</span>
               </div>
               <div class="device-sub-row">
                 <span>Primera vez: ${formatTime(dev.firstSeen)}</span>
-                <span>Última vez: ${formatTime(dev.lastSeen)}${syncHint}</span>
+                <span>Última vez: ${formatTime(dev.lastSeen)}</span>
+                ${dev.status === 'blocked' && dev.policyScope ? `<span>Alcance: ${escapeHTML(scopeText(dev.policyScope))}</span>` : ''}
                 ${dev.notes ? `<span>Nota: ${escapeHTML(dev.notes)}</span>` : ''}
               </div>
             </div>
@@ -476,7 +563,7 @@
     btn.querySelector('span').textContent = 'Escaneando…';
     try {
       if (state.isRemotePreview) {
-        await new Promise((r) => setTimeout(r, 450));
+        await new Promise((r) => setTimeout(r, 400));
         state.demoData.lastScanAt = new Date().toISOString();
         state.dashboard = state.demoData;
         renderDashboard();
@@ -495,50 +582,61 @@
     }
   }
 
-  async function handleBlock(mac) {
+  async function handleQuickTrust(mac) {
+    const scope = state.policyScope;
     try {
       if (state.isRemotePreview) {
         const dev = state.demoData.devices.find((x) => x.mac === mac);
         if (!dev) return;
-        if (dev.protectedReason) return showToast('Protección anti-autobloqueo: equipo protegido.');
-        dev.status = 'blocked';
-        dev.online = false;
+        dev.status = 'trusted';
+        dev.online = true;
+        dev.policyScope = scope;
         dev.routerSyncState = 'synced';
-        state.demoData.events.unshift({ id: String(Date.now()), timestamp: new Date().toISOString(), type: 'blocked', message: `Acceso bloqueado (Simulador): ${dev.customName || dev.hostname || dev.vendor} (${dev.mac})` });
+        state.demoData.events.unshift({
+          id: String(Date.now()), timestamp: new Date().toISOString(), type: 'trusted',
+          message: `Permiso concedido en ${scopeText(scope)} (Simulador): ${dev.customName || dev.hostname || dev.vendor} (${dev.mac})`,
+        });
         recomputeDemoCounts();
         state.dashboard = state.demoData;
         renderDashboard();
-        showToast(`Dispositivo ${mac} bloqueado en el Simulador.`);
+        showToast(`Permiso concedido en ${scopeText(scope)}.`);
         return;
       }
-      const data = await api('/api/devices/block', { method: 'POST', body: { mac } });
+      const data = await api('/api/devices/trust', { method: 'POST', body: { mac, scope } });
       state.dashboard = data;
       renderDashboard();
-      showToast(data.message || 'Dispositivo bloqueado.');
+      showToast(data.message || `Permiso concedido en ${scopeText(scope)}.`);
       maybeOpenAssisted(data.syncResult);
     } catch (err) {
       showToast(err.message);
     }
   }
 
-  async function handleUnblock(mac) {
+  async function handleBlock(mac) {
+    const scope = state.policyScope;
     try {
       if (state.isRemotePreview) {
         const dev = state.demoData.devices.find((x) => x.mac === mac);
         if (!dev) return;
-        dev.status = 'unknown';
-        dev.online = true;
-        state.demoData.events.unshift({ id: String(Date.now()), timestamp: new Date().toISOString(), type: 'unblocked', message: `Bloqueo retirado (Simulador): ${mac}` });
+        if (dev.protectedReason) return showToast('Protección anti-autobloqueo: equipo protegido.');
+        dev.status = 'blocked';
+        dev.policyScope = scope;
+        if (scope === 'both' || dev.wifiBand === scope) dev.online = false;
+        dev.routerSyncState = 'synced';
+        state.demoData.events.unshift({
+          id: String(Date.now()), timestamp: new Date().toISOString(), type: 'blocked',
+          message: `Quitado del Wi-Fi en ${scopeText(scope)} (Simulador): ${dev.customName || dev.hostname || dev.vendor} (${dev.mac})`,
+        });
         recomputeDemoCounts();
         state.dashboard = state.demoData;
         renderDashboard();
-        showToast(`Bloqueo retirado para ${mac}.`);
+        showToast(`Equipo quitado de ${scopeText(scope)} (Simulador).`);
         return;
       }
-      const data = await api('/api/devices/unblock', { method: 'POST', body: { mac, trust: false } });
+      const data = await api('/api/devices/block', { method: 'POST', body: { mac, scope } });
       state.dashboard = data;
       renderDashboard();
-      showToast(data.message || 'Bloqueo retirado.');
+      showToast(data.message || `Equipo quitado de ${scopeText(scope)}.`);
       maybeOpenAssisted(data.syncResult);
     } catch (err) {
       showToast(err.message);
@@ -546,27 +644,33 @@
   }
 
   async function handleBlockAllUnknowns() {
+    const scope = state.policyScope;
     try {
       if (state.isRemotePreview) {
         let count = 0;
         for (const dev of state.demoData.devices) {
           if (dev.status === 'unknown' && !dev.protectedReason) {
             dev.status = 'blocked';
-            dev.online = false;
+            dev.policyScope = scope;
+            if (scope === 'both' || dev.wifiBand === scope) dev.online = false;
+            dev.routerSyncState = 'synced';
             count++;
           }
         }
-        state.demoData.events.unshift({ id: String(Date.now()), timestamp: new Date().toISOString(), type: 'blocked', message: `Bloqueo masivo (Simulador): ${count} desconocido(s) bloqueado(s).` });
+        state.demoData.events.unshift({
+          id: String(Date.now()), timestamp: new Date().toISOString(), type: 'blocked',
+          message: `Quitado masivo en ${scopeText(scope)} (Simulador): ${count} equipo(s) sin permiso.`,
+        });
         recomputeDemoCounts();
         state.dashboard = state.demoData;
         renderDashboard();
-        showToast(`Se bloquearon ${count} desconocido(s) en el Simulador.`);
+        showToast(`Se quitaron ${count} equipo(s) de ${scopeText(scope)}.`);
         return;
       }
-      const data = await api('/api/devices/block-unknowns', { method: 'POST' });
+      const data = await api('/api/devices/block-unknowns', { method: 'POST', body: { scope } });
       state.dashboard = data;
       renderDashboard();
-      showToast(data.message || 'Desconocidos bloqueados.');
+      showToast(data.message || `Equipos sin permiso quitados de ${scopeText(scope)}.`);
       maybeOpenAssisted(data.syncResult);
     } catch (err) {
       showToast(err.message);
@@ -574,6 +678,7 @@
   }
 
   async function handleSetFilterMode(mode) {
+    const scope = state.policyScope;
     try {
       if (state.isRemotePreview) {
         state.demoData.filterMode = mode;
@@ -582,18 +687,16 @@
           if (mode === 'blacklist' && dev.status === 'unknown') dev.online = true;
         }
         state.demoData.events.unshift({
-          id: String(Date.now()),
-          timestamp: new Date().toISOString(),
-          type: 'mode_changed',
-          message: `Política cambiada (Simulador): ${mode === 'whitelist' ? 'Modo Fortaleza (Lista Blanca)' : 'Lista Negra'}.`,
+          id: String(Date.now()), timestamp: new Date().toISOString(), type: 'mode_changed',
+          message: `Política cambiada en ${scopeText(scope)} (Simulador): ${mode === 'whitelist' ? 'Modo Fortaleza (Lista Blanca)' : 'Lista Negra'}.`,
         });
         recomputeDemoCounts();
         state.dashboard = state.demoData;
         renderDashboard();
-        showToast(mode === 'whitelist' ? 'Modo Fortaleza activado en el Simulador.' : 'Lista Negra reactivada.');
+        showToast(mode === 'whitelist' ? 'Modo Fortaleza activado.' : 'Lista Negra reactivada.');
         return;
       }
-      const data = await api('/api/policy/mode', { method: 'POST', body: { mode } });
+      const data = await api('/api/policy/mode', { method: 'POST', body: { mode, scope } });
       state.dashboard = data;
       renderDashboard();
       showToast(data.message || 'Política actualizada.');
@@ -608,7 +711,7 @@
     const dev = (state.dashboard?.devices || []).find((x) => x.mac === mac);
     if (!dev) return;
     $('trust-mac').value = dev.mac;
-    $('trust-device-meta').textContent = `${dev.vendor || 'Equipo'} · IP ${dev.ip || '—'} · MAC ${dev.mac}`;
+    $('trust-device-meta').textContent = `${dev.vendor || 'Equipo'} · ${dev.wifiSsid || dev.wifiBand || 'Wi-Fi'} · IP ${dev.ip || '—'} · MAC ${dev.mac}`;
     $('trust-name').value = dev.customName || dev.hostname || '';
     $('trust-type').value = dev.deviceType || 'phone';
     $('trust-notes').value = dev.notes || '';
@@ -622,17 +725,22 @@
     const customName = $('trust-name').value.trim();
     const deviceType = $('trust-type').value;
     const notes = $('trust-notes').value.trim();
+    const scope = state.policyScope;
     try {
       if (state.isRemotePreview) {
         const dev = state.demoData.devices.find((x) => x.mac === mac);
         if (dev) {
           dev.status = 'trusted';
           dev.online = true;
+          dev.policyScope = scope;
           dev.customName = customName;
           dev.deviceType = deviceType;
           dev.notes = notes;
           dev.routerSyncState = 'synced';
-          state.demoData.events.unshift({ id: String(Date.now()), timestamp: new Date().toISOString(), type: 'trusted', message: `Equipo autorizado (Simulador): ${customName} (${mac})` });
+          state.demoData.events.unshift({
+            id: String(Date.now()), timestamp: new Date().toISOString(), type: 'trusted',
+            message: `Permiso concedido en ${scopeText(scope)} (Simulador): ${customName} (${mac})`,
+          });
           recomputeDemoCounts();
           state.dashboard = state.demoData;
           renderDashboard();
@@ -640,13 +748,13 @@
       } else {
         const data = await api('/api/devices/trust', {
           method: 'POST',
-          body: { mac, customName, deviceType, notes },
+          body: { mac, customName, deviceType, notes, scope },
         });
         state.dashboard = data;
         renderDashboard();
       }
       $('modal-trust').classList.add('hidden');
-      showToast(`"${customName}" guardado en dispositivos de confianza.`);
+      showToast(`"${customName}" guardado con permiso en ${scopeText(scope)}.`);
     } catch (err) {
       showToast(err.message);
     }
@@ -654,13 +762,16 @@
 
   async function openRouterModal() {
     $('router-test-result').classList.add('hidden');
+    const { s24, s5 } = getSSIDNames();
     if (state.isRemotePreview) {
       const r = state.demoData.router;
-      $('router-detected-summary').textContent = `Simulador Web GitHub (${r.brand} ${r.model}). Descarga WIFI-POWER.exe para detectar y conectar tu router Claro real.`;
+      $('router-detected-summary').textContent = `Simulador Web GitHub (${r.brand} ${r.model}). Descarga WIFI-POWER.exe para controlar ${s24} y ${s5} en tu router real.`;
       $('cfg-gateway').value = r.gatewayIp;
       $('cfg-brand').value = r.brand;
       $('cfg-username').value = 'root';
       $('cfg-password').value = '';
+      $('cfg-ssid24').value = s24;
+      $('cfg-ssid5').value = s5;
       $('cfg-simulator').checked = true;
       $('modal-router').classList.remove('hidden');
       return;
@@ -676,6 +787,8 @@
       $('cfg-brand').value = saved.brand || det.brand || 'Huawei';
       $('cfg-username').value = saved.username || '';
       $('cfg-password').value = '';
+      $('cfg-ssid24').value = saved.ssid24 || det.ssid24 || s24;
+      $('cfg-ssid5').value = saved.ssid5 || det.ssid5 || s5;
       $('cfg-simulator').checked = Boolean(saved.useSimulator || state.dashboard?.simulator);
       $('modal-router').classList.remove('hidden');
     } catch (err) {
@@ -686,8 +799,18 @@
   async function submitRouterConfig(ev) {
     ev.preventDefault();
     if (state.isRemotePreview) {
+      const n24 = $('cfg-ssid24').value.trim() || 'MERMA 1';
+      const n5 = $('cfg-ssid5').value.trim() || 'MERMA AC';
+      state.demoData.router.ssid24 = n24;
+      state.demoData.router.ssid5 = n5;
+      state.demoData.signals = [
+        { id: '2.4GHz', ssid: n24, band: '2.4 GHz', connected: true },
+        { id: '5GHz', ssid: n5, band: '5 GHz AC', connected: true },
+      ];
+      state.dashboard = state.demoData;
+      renderDashboard();
       $('modal-router').classList.add('hidden');
-      showToast('Configuración de ejemplo guardada (para router real usa WIFI-POWER.exe).');
+      showToast(`Señales actualizadas en vista previa: ${n24} + ${n5}.`);
       return;
     }
     try {
@@ -698,6 +821,8 @@
           brand: $('cfg-brand').value,
           username: $('cfg-username').value.trim(),
           password: $('cfg-password').value,
+          ssid24: $('cfg-ssid24').value.trim() || 'MERMA 1',
+          ssid5: $('cfg-ssid5').value.trim() || 'MERMA AC',
           useSimulator: $('cfg-simulator').checked,
         },
       });
@@ -715,7 +840,7 @@
     out.classList.remove('hidden');
     out.textContent = 'Probando conexión con el router…';
     if (state.isRemotePreview) {
-      out.textContent = 'Simulador Web activo. Ejecuta WIFI-POWER.exe en tu Windows para probar tu router Claro físico.';
+      out.textContent = 'Simulador Web activo. Ejecuta WIFI-POWER.exe en Windows para conectar tu router Claro físico.';
       return;
     }
     try {
@@ -765,13 +890,14 @@
   function openAllBlockedAssistant() {
     const d = state.dashboard;
     if (!d) return;
+    const { s24, s5 } = getSSIDNames();
     const macs = d.devices.filter((x) => x.status === 'blocked').map((x) => x.mac);
     if (macs.length === 0) return;
     openAssistedModal({
       required: true,
-      reason: `Tienes ${macs.length} dirección(es) MAC en tu Lista Negra para bloquear en tu router Claro:`,
+      reason: `Tienes ${macs.length} dirección(es) MAC quitadas para confirmar en ${s24} y ${s5}:`,
       brand: d.router?.brand || 'Claro',
-      menuSteps: d.router?.menuSteps || 'Inalámbrico / Wi-Fi → Filtrado MAC (Lista Negra).',
+      menuSteps: d.router?.menuSteps || `Inalámbrico / Wi-Fi → Filtrado MAC (${s24} y ${s5}).`,
       routerUrl: d.router?.url || `http://${d.network?.gatewayIp || '192.168.100.1'}`,
       formattedMacColon: macs.join('\n'),
       formattedMacDash: macs.map((m) => m.replace(/:/g, '-')).join('\n'),
@@ -838,12 +964,14 @@
     $('btn-open-qr').addEventListener('click', openQRModal);
     $('btn-refresh-qr').addEventListener('click', openQRModal);
     $('btn-open-router').addEventListener('click', openRouterModal);
+    $('btn-callout-connect').addEventListener('click', openRouterModal);
     $('btn-test-router').addEventListener('click', testRouterConnection);
     $('btn-copy-all-blocked').addEventListener('click', openAllBlockedAssistant);
     $('btn-block-all-unknowns').addEventListener('click', handleBlockAllUnknowns);
 
     $('btn-view-unknowns').addEventListener('click', () => {
       switchTab('devices');
+      setSignal('all');
       setFilter('unknown');
     });
 
@@ -855,6 +983,15 @@
       try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
       saveToken('');
       showAuthScreen(true, '');
+    });
+
+    // Dual-signal cards & scope selector
+    document.querySelectorAll('.signal-card').forEach((btn) => {
+      btn.addEventListener('click', () => setSignal(btn.dataset.signal));
+    });
+    $('policy-scope-select').addEventListener('change', (ev) => {
+      state.policyScope = ev.target.value || 'both';
+      showToast(`Acciones configuradas para: ${scopeText(state.policyScope)}.`);
     });
 
     // Fortress switch
@@ -882,6 +1019,7 @@
     $('btn-empty-reset').addEventListener('click', () => {
       $('search-input').value = '';
       state.search = '';
+      setSignal('all');
       setFilter('all');
     });
     $('search-input').addEventListener('input', (ev) => {
@@ -889,15 +1027,15 @@
       renderDevices();
     });
 
-    // Delegated device actions
+    // Delegated device actions (1-click Dar permiso / Quitar del Wi-Fi / Poner nombre)
     $('devices-list').addEventListener('click', (ev) => {
       const btn = ev.target.closest('button[data-action]');
       if (!btn) return;
       const action = btn.dataset.action;
       const mac = btn.dataset.mac;
-      if (action === 'trust' || action === 'edit') openTrustModal(mac);
+      if (action === 'quick-trust') handleQuickTrust(mac);
+      else if (action === 'edit') openTrustModal(mac);
       else if (action === 'block') handleBlock(mac);
-      else if (action === 'unblock') handleUnblock(mac);
       else if (action === 'copy-mac') copyText(mac, `MAC copiada: ${mac}`);
     });
 
@@ -940,6 +1078,14 @@
     $('devices-section').classList.toggle('hidden', !isDev);
     $('device-filters').classList.toggle('hidden', !isDev);
     $('history-section').classList.toggle('hidden', isDev);
+  }
+
+  function setSignal(sig) {
+    state.activeSignal = sig || 'all';
+    document.querySelectorAll('.signal-card').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.signal === state.activeSignal);
+    });
+    renderDevices();
   }
 
   function setFilter(filter) {

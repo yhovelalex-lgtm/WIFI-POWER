@@ -27,7 +27,9 @@ func DetectClaroRouter(ctx context.Context, gatewayIP string) RouterProfile {
 		URL:         "http://" + gw,
 		Brand:       "Claro",
 		Model:       "Router genérico Claro",
-		MenuSteps:   "Inalámbrico / Wi-Fi → Seguridad o Control de Acceso → Filtrado MAC (Lista Negra o Lista Blanca).",
+		SSID24:      "MERMA 1",
+		SSID5:       "MERMA AC",
+		MenuSteps:   "Inalámbrico / Wi-Fi → Seguridad o Control de Acceso → Filtrado MAC (aplicar en 2.4 GHz MERMA 1 y 5 GHz MERMA AC).",
 		DefaultUser: "admin",
 	}
 
@@ -77,7 +79,9 @@ func FingerprintRouterHTML(gatewayIP, urlStr string, _ int, headers, body string
 		Title:       title,
 		Brand:       "Claro",
 		Model:       "Router Claro (" + gatewayIP + ")",
-		MenuSteps:   "Wi-Fi / Inalámbrico → Seguridad → Filtrado MAC (Lista Negra para bloquear o Lista Blanca para permitir solo tus equipos).",
+		SSID24:      "MERMA 1",
+		SSID5:       "MERMA AC",
+		MenuSteps:   "Wi-Fi / Inalámbrico → Seguridad → Filtrado MAC (aplicar en 2.4 GHz MERMA 1 y 5 GHz MERMA AC).",
 		DefaultUser: "admin",
 	}
 

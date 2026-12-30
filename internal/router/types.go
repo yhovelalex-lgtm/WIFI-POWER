@@ -8,6 +8,8 @@ type RouterProfile struct {
 	URL         string `json:"url"`
 	Brand       string `json:"brand"` // Huawei, Arris, Technicolor, ZTE, Sagemcom, Kaon, Ubee, Claro
 	Model       string `json:"model"`
+	SSID24      string `json:"ssid24"`
+	SSID5       string `json:"ssid5"`
 	Reachable   bool   `json:"reachable"`
 	Title       string `json:"title,omitempty"`
 	MenuSteps   string `json:"menuSteps"`
@@ -24,6 +26,7 @@ type AssistedAction struct {
 	Brand             string   `json:"brand"`
 	MenuSteps         string   `json:"menuSteps"`
 	FilterMode        string   `json:"filterMode"`
+	TargetSignals     string   `json:"targetSignals,omitempty"`
 	MACs              []string `json:"macs,omitempty"`
 	FormattedMACColon string   `json:"formattedMacColon,omitempty"`
 	FormattedMACDash  string   `json:"formattedMacDash,omitempty"`
@@ -34,6 +37,8 @@ type SyncResult struct {
 	Applied        bool            `json:"applied"`
 	Driver         string          `json:"driver"` // "simulator", "http", "cdp", "assisted"
 	Message        string          `json:"message"`
+	AppliedBands   []string        `json:"appliedBands,omitempty"`
+	TargetSignals  string          `json:"targetSignals,omitempty"`
 	AssistedAction *AssistedAction `json:"assistedAction,omitempty"`
 	Hosts          []store.ObservedHost
 }

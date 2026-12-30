@@ -133,43 +133,55 @@ func TestFullServerLifecycle(t *testing.T) {
 		t.Fatalf("expected 401 on QR replay, got %d", replay.Code)
 	}
 
-	// 7. Dashboard shows 2 simulated unknown intruders.
+	// 7. Dashboard shows 2 simulated unknown intruders across MERMA 1 and MERMA AC.
 	dashRec := doReq(http.MethodGet, "/api/dashboard", "127.0.0.1:5000", tok, nil)
 	var dash struct {
-		Counts store.Counts `json:"counts"`
+		Counts  store.Counts        `json:"counts"`
+		Signals []netscan.WifiSignal `json:"signals"`
 	}
 	_ = json.Unmarshal(dashRec.Body.Bytes(), &dash)
-	if dash.Counts.UnknownOnline != 2 {
-		t.Fatalf("expected 2 unknown intruders initially, got %+v", dash.Counts)
+	if dash.Counts.UnknownOnline != 2 || dash.Counts.Band24Unknown != 1 || dash.Counts.Band5Unknown != 1 {
+		t.Fatalf("expected 2 unknown intruders (1 on MERMA 1, 1 on MERMA AC), got %+v", dash.Counts)
+	}
+	if len(dash.Signals) != 2 || dash.Signals[0].SSID != "MERMA 1" || dash.Signals[1].SSID != "MERMA AC" {
+		t.Fatalf("expected MERMA 1 and MERMA AC signals, got %+v", dash.Signals)
 	}
 
 	// 8. Anti-lockout prevents blocking host PC or paired admin phone.
-	if r := doReq(http.MethodPost, "/api/devices/block", "127.0.0.1:5000", tok, map[string]string{"mac": "F4:8C:50:22:18:9A"}); r.Code != http.StatusConflict {
+	if r := doReq(http.MethodPost, "/api/devices/block", "127.0.0.1:5000", tok, map[string]string{"mac": "F4:8C:50:22:18:9A", "scope": "both"}); r.Code != http.StatusConflict {
 		t.Fatalf("expected 409 anti-lockout blocking host PC, got %d", r.Code)
 	}
-	if r := doReq(http.MethodPost, "/api/devices/block", "127.0.0.1:5000", tok, map[string]string{"mac": "A4:83:E7:33:C0:44"}); r.Code != http.StatusConflict {
+	if r := doReq(http.MethodPost, "/api/devices/block", "127.0.0.1:5000", tok, map[string]string{"mac": "A4:83:E7:33:C0:44", "scope": "both"}); r.Code != http.StatusConflict {
 		t.Fatalf("expected 409 anti-lockout blocking paired phone, got %d", r.Code)
 	}
 
-	// 9. Trust one intruder, block remaining unknown, toggle Fortress mode.
+	// 9. 1-click "Dar permiso" without customName works, block remaining unknown on both signals, toggle Fortress mode.
 	if r := doReq(http.MethodPost, "/api/devices/trust", "127.0.0.1:5000", tok, map[string]string{
-		"mac": "14:F6:5A:99:4E:72", "customName": "Redmi Primo", "deviceType": "phone",
+		"mac": "14:F6:5A:99:4E:72", "scope": "both",
 	}); r.Code != http.StatusOK {
-		t.Fatalf("trust failed: %d", r.Code)
+		t.Fatalf("1-click trust failed: %d", r.Code)
 	}
-	blkAll := doReq(http.MethodPost, "/api/devices/block-unknowns", "127.0.0.1:5000", tok, nil)
+	blkAll := doReq(http.MethodPost, "/api/devices/block-unknowns", "127.0.0.1:5000", tok, map[string]string{"scope": "both"})
 	if blkAll.Code != http.StatusOK {
 		t.Fatalf("block-unknowns failed: %d", blkAll.Code)
 	}
-	modeRec := doReq(http.MethodPost, "/api/policy/mode", "127.0.0.1:5000", tok, map[string]string{"mode": "whitelist"})
+	var afterBlk struct {
+		Counts store.Counts `json:"counts"`
+	}
+	_ = json.Unmarshal(blkAll.Body.Bytes(), &afterBlk)
+	if afterBlk.Counts.UnknownOnline != 0 || afterBlk.Counts.BlockedCount != 1 {
+		t.Fatalf("expected 0 unknowns and 1 blocked after removal, got %+v", afterBlk.Counts)
+	}
+	modeRec := doReq(http.MethodPost, "/api/policy/mode", "127.0.0.1:5000", tok, map[string]string{"mode": "whitelist", "scope": "both"})
 	if modeRec.Code != http.StatusOK {
 		t.Fatalf("mode toggle failed: %d", modeRec.Code)
 	}
 
-	// 10. Save encrypted router config and verify password is never leaked in vault or API response.
+	// 10. Save encrypted router config with custom dual SSIDs and verify password is never leaked.
 	cfgRec := doReq(http.MethodPost, "/api/router/config", "127.0.0.1:5000", tok, map[string]any{
 		"gatewayIp": "192.168.100.1", "brand": "Huawei", "model": "HG8245Q2",
-		"username": "root", "password": "MySecretClaroPassword!", "useSimulator": true,
+		"username": "root", "password": "MySecretClaroPassword!",
+		"ssid24": "MERMA 1", "ssid5": "MERMA AC", "useSimulator": true,
 	})
 	if cfgRec.Code != http.StatusOK || strings.Contains(cfgRec.Body.String(), "MySecretClaroPassword!") {
 		t.Fatalf("router config failed or leaked password: %d", cfgRec.Code)

@@ -36,6 +36,8 @@ type RouterCredentials struct {
 	Model        string `json:"model"`
 	Username     string `json:"username"`
 	Password     string `json:"password"`
+	SSID24       string `json:"ssid24,omitempty"`
+	SSID5        string `json:"ssid5,omitempty"`
 	UseSimulator bool   `json:"useSimulator"`
 	UpdatedAt    string `json:"updatedAt,omitempty"`
 }
@@ -48,6 +50,8 @@ type PublicRouterInfo struct {
 	Brand        string `json:"brand"`
 	Model        string `json:"model"`
 	Username     string `json:"username"`
+	SSID24       string `json:"ssid24,omitempty"`
+	SSID5        string `json:"ssid5,omitempty"`
 	UseSimulator bool   `json:"useSimulator"`
 	UpdatedAt    string `json:"updatedAt,omitempty"`
 }
@@ -245,6 +249,8 @@ func (v *Vault) PublicRouterInfo() PublicRouterInfo {
 		Brand:        creds.Brand,
 		Model:        creds.Model,
 		Username:     creds.Username,
+		SSID24:       creds.SSID24,
+		SSID5:        creds.SSID5,
 		UseSimulator: creds.UseSimulator,
 		UpdatedAt:    creds.UpdatedAt,
 	}

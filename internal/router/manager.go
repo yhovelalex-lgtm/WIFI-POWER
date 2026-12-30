@@ -11,7 +11,7 @@ import (
 )
 
 // Manager orchestrates Claro router auto-detection, simulator mode, HTTP/CDP
-// client syncing, and graceful Tier 3 assisted fallback for MAC filtering.
+// client syncing, real dual-band MAC filter enforcement, and Tier 3 assisted fallback.
 type Manager struct {
 	mu           sync.RWMutex
 	simMode      bool
@@ -21,7 +21,7 @@ type Manager struct {
 }
 
 // NewManager creates a router manager. When demoMode is true, it immediately
-// activates the Claro Huawei HG8245Q2 simulator.
+// activates the Claro Huawei HG8245Q2 dual-band simulator (MERMA 1 + MERMA AC).
 func NewManager(demoMode bool) *Manager {
 	sim := NewSimulator()
 	m := &Manager{
@@ -30,9 +30,22 @@ func NewManager(demoMode bool) *Manager {
 	}
 	if demoMode {
 		m.lastProfile = sim.Profile()
-		m.lastSyncNote = "Modo Simulador Claro Huawei HG8245Q2 activo"
+		m.lastSyncNote = "Modo Simulador Claro Huawei (MERMA 1 + MERMA AC) activo"
 	}
 	return m
+}
+
+// SetSSIDs updates cached/simulated signal names.
+func (m *Manager) SetSSIDs(ssid24, ssid5 string) {
+	m.sim.SetSSIDs(ssid24, ssid5)
+	m.mu.Lock()
+	if ssid24 != "" {
+		m.lastProfile.SSID24 = ssid24
+	}
+	if ssid5 != "" {
+		m.lastProfile.SSID5 = ssid5
+	}
+	m.mu.Unlock()
 }
 
 // IsSimulator reports whether simulator mode is currently active.
@@ -49,7 +62,7 @@ func (m *Manager) SetSimulator(enabled bool) {
 	m.simMode = enabled
 	if enabled {
 		m.lastProfile = m.sim.Profile()
-		m.lastSyncNote = "Modo Simulador Claro Huawei HG8245Q2 activo"
+		m.lastSyncNote = "Modo Simulador Claro Huawei (MERMA 1 + MERMA AC) activo"
 	} else {
 		m.lastSyncNote = "Modo red real Claro activado"
 	}
@@ -71,6 +84,12 @@ func (m *Manager) Profile(ctx context.Context, gatewayIP string) RouterProfile {
 	}
 	detected := DetectClaroRouter(ctx, gatewayIP)
 	m.mu.Lock()
+	if m.lastProfile.SSID24 != "" {
+		detected.SSID24 = m.lastProfile.SSID24
+	}
+	if m.lastProfile.SSID5 != "" {
+		detected.SSID5 = m.lastProfile.SSID5
+	}
 	m.lastProfile = detected
 	m.mu.Unlock()
 	return detected
@@ -97,14 +116,20 @@ func (m *Manager) FetchRouterClients(ctx context.Context, gatewayIP string, cred
 		return SyncResult{
 			Applied: true,
 			Driver:  "simulator",
-			Message: "Equipos leídos del Simulador Claro Huawei HG8245Q2.",
+			Message: "Equipos leídos del Simulador Claro Dual-Band (MERMA 1 + MERMA AC).",
 			Hosts:   hosts,
 		}
 	}
 
 	profile := m.Profile(ctx, gatewayIP)
+	if creds.SSID24 != "" {
+		profile.SSID24 = creds.SSID24
+	}
+	if creds.SSID5 != "" {
+		profile.SSID5 = creds.SSID5
+	}
 	if !hasCreds || (creds.Username == "" && creds.Password == "") {
-		note := "Escaneo local LAN activo. Configura el usuario y clave de tu router Claro para sincronizar también su lista interna."
+		note := fmt.Sprintf("Escaneo LAN activo. Conecta tu router Claro para quitar o dar permiso directo en %s y %s.", profile.SSID24, profile.SSID5)
 		m.setNote(note)
 		return SyncResult{
 			Applied: false,
@@ -130,22 +155,84 @@ func (m *Manager) FetchRouterClients(ctx context.Context, gatewayIP string, cred
 	}
 }
 
-// ApplyPolicy applies blacklist/whitelist MAC rules to the simulator or returns
-// a ready-to-copy AssistedAction guide when manual firmware confirmation is needed.
-func (m *Manager) ApplyPolicy(ctx context.Context, gatewayIP string, creds store.RouterCredentials, hasCreds bool, mode string, blockedMACs, trustedMACs, targetMACs []string) SyncResult {
+// ApplyPolicy enforces dual-band blacklist/whitelist rules in order:
+// Simulator -> Tier 1 HTTP write -> Tier 2 Headless Chrome CDP write -> Tier 3 Assisted fallback.
+func (m *Manager) ApplyPolicy(ctx context.Context, gatewayIP string, creds store.RouterCredentials, hasCreds bool, mode, scope string, blockedByMAC map[string]string, blockedMACs, trustedMACs, targetMACs []string) SyncResult {
+	normScope := store.NormalizeScope(scope)
 	if m.IsSimulator() || creds.UseSimulator {
 		m.SetSimulator(true)
-		res := m.sim.ApplyPolicy(mode, blockedMACs, trustedMACs)
+		if creds.SSID24 != "" || creds.SSID5 != "" {
+			m.sim.SetSSIDs(creds.SSID24, creds.SSID5)
+		}
+		res := m.sim.ApplyPolicy(mode, normScope, blockedByMAC, trustedMACs)
 		m.setNote(res.Message)
 		return res
 	}
 
 	profile := m.Profile(ctx, gatewayIP)
+	if creds.SSID24 != "" {
+		profile.SSID24 = creds.SSID24
+	}
+	if creds.SSID5 != "" {
+		profile.SSID5 = creds.SSID5
+	}
+	if profile.SSID24 == "" {
+		profile.SSID24 = "MERMA 1"
+	}
+	if profile.SSID5 == "" {
+		profile.SSID5 = "MERMA AC"
+	}
+	targetSignals := formatTargetSignals(normScope, profile.SSID24, profile.SSID5)
+	appliedBands := targetBandsList(normScope)
+
+	// Filter blockedMACs applicable to this scope so per-band rules stay accurate.
+	scopedBlocked := blockedMACs
+	if normScope != store.ScopeBoth && len(blockedByMAC) > 0 {
+		scopedBlocked = nil
+		for _, mac := range blockedMACs {
+			sc := blockedByMAC[mac]
+			if sc == "" || sc == store.ScopeBoth || sc == normScope {
+				scopedBlocked = append(scopedBlocked, mac)
+			}
+		}
+	}
+
+	// Attempt real router enforcement whenever credentials exist.
+	var lastFailure string
+	if hasCreds && (creds.Username != "" || creds.Password != "") {
+		if ok, msg := TryHTTPApplyPolicy(ctx, profile, creds, mode, normScope, scopedBlocked, trustedMACs); ok {
+			m.setNote(msg)
+			return SyncResult{
+				Applied:       true,
+				Driver:        "http",
+				Message:       msg,
+				AppliedBands:  appliedBands,
+				TargetSignals: targetSignals,
+			}
+		} else {
+			lastFailure = msg
+		}
+
+		if ok, msg := TryCDPApplyPolicy(ctx, profile, creds, mode, normScope, scopedBlocked, trustedMACs); ok {
+			m.setNote(msg)
+			return SyncResult{
+				Applied:       true,
+				Driver:        "cdp",
+				Message:       msg,
+				AppliedBands:  appliedBands,
+				TargetSignals: targetSignals,
+			}
+		} else {
+			lastFailure = msg
+		}
+	}
+
+	// Tier 3: Graceful assisted fallback explicitly naming MERMA 1 / MERMA AC.
 	if len(targetMACs) == 0 {
 		if mode == store.FilterModeWhitelist {
 			targetMACs = trustedMACs
 		} else {
-			targetMACs = blockedMACs
+			targetMACs = scopedBlocked
 		}
 	}
 
@@ -156,9 +243,9 @@ func (m *Manager) ApplyPolicy(ctx context.Context, gatewayIP string, creds store
 	}
 	dashList := strings.Join(dashMACs, "\n")
 
-	reason := fmt.Sprintf("Regla guardada en WIFI-POWER. Para aplicarla en tu router Claro %s, confirma la MAC en el panel del router.", profile.Brand)
-	if !hasCreds || (creds.Username == "" && creds.Password == "") {
-		reason = fmt.Sprintf("Regla guardada localmente. Ingresa tus credenciales del router Claro %s o pega esta MAC directamente en su panel:", profile.Brand)
+	reason := fmt.Sprintf("Regla guardada en WIFI-POWER para %s. Para aplicarla automáticamente en tu router Claro %s, conecta tu usuario y contraseña o pega la MAC en el panel:", targetSignals, profile.Brand)
+	if lastFailure != "" {
+		reason = fmt.Sprintf("Regla guardada para %s. No se pudo automatizar este firmware %s (%s). Pega la MAC directamente en el panel del router:", targetSignals, profile.Brand, lastFailure)
 	}
 
 	assisted := &AssistedAction{
@@ -168,17 +255,19 @@ func (m *Manager) ApplyPolicy(ctx context.Context, gatewayIP string, creds store
 		Brand:             profile.Brand,
 		MenuSteps:         profile.MenuSteps,
 		FilterMode:        mode,
+		TargetSignals:     targetSignals,
 		MACs:              targetMACs,
 		FormattedMACColon: colonList,
 		FormattedMACDash:  dashList,
 	}
 
-	msg := fmt.Sprintf("Regla guardada localmente. Asistente rápido listo para %s (%s).", profile.Brand, profile.GatewayIP)
+	msg := fmt.Sprintf("Regla guardada localmente para %s. Asistente rápido listo (%s).", targetSignals, profile.Brand)
 	m.setNote(msg)
 	return SyncResult{
 		Applied:        false,
 		Driver:         "assisted",
 		Message:        msg,
+		TargetSignals:  targetSignals,
 		AssistedAction: assisted,
 	}
 }

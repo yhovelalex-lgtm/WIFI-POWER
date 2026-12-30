@@ -20,7 +20,7 @@ import (
 	"github.com/yhovelalex-lgtm/WIFI-POWER/internal/store"
 )
 
-const AppVersion = "1.0.0"
+const AppVersion = "1.1.0"
 
 // Server exposes the embedded frontend and local Wi-Fi/Router REST API.
 type Server struct {
@@ -362,40 +362,53 @@ func (s *Server) handleTrustDevice(w http.ResponseWriter, r *http.Request) {
 		CustomName string `json:"customName"`
 		DeviceType string `json:"deviceType"`
 		Notes      string `json:"notes"`
+		Scope      string `json:"scope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Datos inválidos.")
 		return
 	}
-	dev, err := s.state.SetTrusted(req.MAC, req.CustomName, req.DeviceType, req.Notes)
+	scope := store.NormalizeScope(req.Scope)
+	dev, err := s.state.SetTrusted(req.MAC, req.CustomName, req.DeviceType, req.Notes, scope)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	syncRes := s.syncPolicyWithRouter(r.Context(), []string{dev.MAC})
+	syncRes := s.syncPolicyWithRouter(r.Context(), scope, []string{dev.MAC})
 	if syncRes.Applied {
 		_ = s.state.UpdateRouterSyncState([]string{dev.MAC}, "synced")
+		s.state.SetOnline(dev.MAC, true)
 	}
-	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, "Dispositivo autorizado y guardado en tu lista de confianza."))
+	msg := syncRes.Message
+	if msg == "" {
+		msg = "Permiso concedido y guardado en tu lista de confianza."
+	}
+	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, msg))
 }
 
 func (s *Server) handleBlockDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		MAC string `json:"mac"`
+		MAC   string `json:"mac"`
+		Scope string `json:"scope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Datos inválidos.")
 		return
 	}
+	scope := store.NormalizeScope(req.Scope)
 	prot := s.protectedMACs()
-	dev, err := s.state.SetBlocked(req.MAC, prot)
+	dev, err := s.state.SetBlocked(req.MAC, scope, prot)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	syncRes := s.syncPolicyWithRouter(r.Context(), []string{dev.MAC})
+	syncRes := s.syncPolicyWithRouter(r.Context(), scope, []string{dev.MAC})
 	if syncRes.Applied {
 		_ = s.state.UpdateRouterSyncState([]string{dev.MAC}, "synced")
+		// Only mark offline immediately if blocked on both signals or its active band.
+		if scope == store.ScopeBoth || dev.WifiBand == "" || dev.WifiBand == scope {
+			s.state.SetOnline(dev.MAC, false)
+		}
 	}
 	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, syncRes.Message))
 }
@@ -404,56 +417,72 @@ func (s *Server) handleUnblockDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		MAC   string `json:"mac"`
 		Trust bool   `json:"trust"`
+		Scope string `json:"scope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Datos inválidos.")
 		return
 	}
+	scope := store.NormalizeScope(req.Scope)
 	dev, err := s.state.SetUnblocked(req.MAC, req.Trust)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	syncRes := s.syncPolicyWithRouter(r.Context(), []string{dev.MAC})
+	syncRes := s.syncPolicyWithRouter(r.Context(), scope, []string{dev.MAC})
 	if syncRes.Applied {
 		_ = s.state.UpdateRouterSyncState([]string{dev.MAC}, "synced")
+		s.state.SetOnline(dev.MAC, true)
 	}
-	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, "Bloqueo retirado."))
+	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, "Permiso restaurado en tu Wi-Fi."))
 }
 
 func (s *Server) handleBlockUnknowns(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Scope string `json:"scope"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	scope := store.NormalizeScope(req.Scope)
+
 	prot := s.protectedMACs()
-	blocked, err := s.state.BlockAllUnknowns(prot)
+	blocked, err := s.state.BlockAllUnknowns(scope, prot)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if len(blocked) == 0 {
-		writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), nil, "No hay dispositivos desconocidos pendientes por bloquear."))
+		writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), nil, "No hay dispositivos desconocidos pendientes por quitar."))
 		return
 	}
-	syncRes := s.syncPolicyWithRouter(r.Context(), blocked)
+	syncRes := s.syncPolicyWithRouter(r.Context(), scope, blocked)
 	if syncRes.Applied {
 		_ = s.state.UpdateRouterSyncState(blocked, "synced")
+		if scope == store.ScopeBoth {
+			for _, mac := range blocked {
+				s.state.SetOnline(mac, false)
+			}
+		}
 	}
-	msg := fmt.Sprintf("Se bloquearon %d dispositivo(s) desconocido(s).", len(blocked))
+	msg := fmt.Sprintf("Se quitaron %d dispositivo(s) desconocido(s). %s", len(blocked), syncRes.Message)
 	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, msg))
 }
 
 func (s *Server) handleSetPolicyMode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Mode string `json:"mode"`
+		Mode  string `json:"mode"`
+		Scope string `json:"scope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Modo inválido.")
 		return
 	}
+	scope := store.NormalizeScope(req.Scope)
 	prot := s.protectedMACs()
 	if err := s.state.SetFilterMode(req.Mode, prot); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	syncRes := s.syncPolicyWithRouter(r.Context(), nil)
+	syncRes := s.syncPolicyWithRouter(r.Context(), scope, nil)
 	writeJSON(w, http.StatusOK, s.buildDashboard(r.Context(), &syncRes, syncRes.Message))
 }
 
@@ -473,6 +502,8 @@ func (s *Server) handleRouterConfig(w http.ResponseWriter, r *http.Request) {
 		Model        string `json:"model"`
 		Username     string `json:"username"`
 		Password     string `json:"password"`
+		SSID24       string `json:"ssid24"`
+		SSID5        string `json:"ssid5"`
 		UseSimulator bool   `json:"useSimulator"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -488,12 +519,30 @@ func (s *Server) handleRouterConfig(w http.ResponseWriter, r *http.Request) {
 	if pw == "" && hasExisting {
 		pw = existing.Password
 	}
+	ssid24 := strings.TrimSpace(req.SSID24)
+	if ssid24 == "" {
+		if hasExisting && existing.SSID24 != "" {
+			ssid24 = existing.SSID24
+		} else {
+			ssid24 = "MERMA 1"
+		}
+	}
+	ssid5 := strings.TrimSpace(req.SSID5)
+	if ssid5 == "" {
+		if hasExisting && existing.SSID5 != "" {
+			ssid5 = existing.SSID5
+		} else {
+			ssid5 = "MERMA AC"
+		}
+	}
 	creds := store.RouterCredentials{
 		GatewayIP:    gw,
 		Brand:        strings.TrimSpace(req.Brand),
 		Model:        strings.TrimSpace(req.Model),
 		Username:     strings.TrimSpace(req.Username),
 		Password:     pw,
+		SSID24:       ssid24,
+		SSID5:        ssid5,
 		UseSimulator: req.UseSimulator,
 		UpdatedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
@@ -502,11 +551,12 @@ func (s *Server) handleRouterConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.gatewayIP = gw
+	s.routerMgr.SetSSIDs(ssid24, ssid5)
 	s.routerMgr.SetSimulator(req.UseSimulator)
 
-	msg := "Credenciales guardadas con cifrado AES-256-GCM."
+	msg := fmt.Sprintf("Credenciales guardadas cifradas para %s y %s.", ssid24, ssid5)
 	if req.UseSimulator {
-		msg = "Modo Simulador Claro Huawei activado."
+		msg = fmt.Sprintf("Modo Simulador Claro Dual-Band activado (%s + %s).", ssid24, ssid5)
 		_ = router.PreSeedDefaultTrust(s.state)
 	}
 	syncRes, _ := s.performScan(r.Context())
@@ -521,7 +571,7 @@ func (s *Server) handleRouterTest(w http.ResponseWriter, r *http.Request) {
 			"ok":      true,
 			"driver":  "simulator",
 			"profile": profile,
-			"message": "Conexión verificada en Modo Simulador Claro Huawei HG8245Q2.",
+			"message": fmt.Sprintf("Conexión verificada en Simulador Claro (%s + %s).", profile.SSID24, profile.SSID5),
 		})
 		return
 	}
@@ -538,6 +588,9 @@ func (s *Server) handleRouterTest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) performScan(ctx context.Context) (router.SyncResult, error) {
 	now := time.Now()
 	creds, hasCreds, _ := s.vault.LoadRouterCredentials()
+	if hasCreds && (creds.SSID24 != "" || creds.SSID5 != "") {
+		s.routerMgr.SetSSIDs(creds.SSID24, creds.SSID5)
+	}
 
 	var obs []store.ObservedHost
 	var syncRes router.SyncResult
@@ -549,7 +602,7 @@ func (s *Server) performScan(ctx context.Context) (router.SyncResult, error) {
 		syncRes = router.SyncResult{
 			Applied: true,
 			Driver:  "simulator",
-			Message: "Escaneo completado en Simulador Claro Huawei HG8245Q2.",
+			Message: "Escaneo completado en Simulador Claro Dual-Band (MERMA 1 + MERMA AC).",
 		}
 		for _, h := range obs {
 			if h.IsHost {
@@ -612,33 +665,76 @@ func (s *Server) performScan(ctx context.Context) (router.SyncResult, error) {
 	return syncRes, nil
 }
 
-func (s *Server) syncPolicyWithRouter(ctx context.Context, targetMACs []string) router.SyncResult {
+func (s *Server) syncPolicyWithRouter(ctx context.Context, scope string, targetMACs []string) router.SyncResult {
 	creds, hasCreds, _ := s.vault.LoadRouterCredentials()
 	mode, blocked, trusted := s.state.PolicySnapshot()
-	return s.routerMgr.ApplyPolicy(ctx, s.gatewayIP, creds, hasCreds, mode, blocked, trusted, targetMACs)
+	blockedByMAC := s.state.BlockedByMAC()
+	return s.routerMgr.ApplyPolicy(ctx, s.gatewayIP, creds, hasCreds, mode, scope, blockedByMAC, blocked, trusted, targetMACs)
+}
+
+func (s *Server) resolveSignals(ctx context.Context, profile router.RouterProfile) []netscan.WifiSignal {
+	s24 := profile.SSID24
+	if s24 == "" {
+		s24 = "MERMA 1"
+	}
+	s5 := profile.SSID5
+	if s5 == "" {
+		s5 = "MERMA AC"
+	}
+	saved := s.vault.PublicRouterInfo()
+	if saved.SSID24 != "" {
+		s24 = saved.SSID24
+	}
+	if saved.SSID5 != "" {
+		s5 = saved.SSID5
+	}
+
+	detected := netscan.DetectLocalWifiSignals(ctx)
+	byID := map[string]netscan.WifiSignal{
+		store.Scope24GHz: {ID: store.Scope24GHz, SSID: s24, Band: "2.4 GHz", Connected: s.routerMgr.IsSimulator()},
+		store.Scope5GHz:  {ID: store.Scope5GHz, SSID: s5, Band: "5 GHz AC", Connected: s.routerMgr.IsSimulator()},
+	}
+	for _, sig := range detected {
+		if sig.SSID != "" {
+			byID[sig.ID] = sig
+		}
+	}
+	return []netscan.WifiSignal{byID[store.Scope24GHz], byID[store.Scope5GHz]}
 }
 
 func (s *Server) buildDashboard(ctx context.Context, syncRes *router.SyncResult, message string) map[string]any {
 	mode, devices, counts, events, updatedAt := s.state.Snapshot()
 	profile := s.routerMgr.Profile(ctx, s.gatewayIP)
+	saved := s.vault.PublicRouterInfo()
+	if saved.SSID24 != "" {
+		profile.SSID24 = saved.SSID24
+	}
+	if saved.SSID5 != "" {
+		profile.SSID5 = saved.SSID5
+	}
+	signals := s.resolveSignals(ctx, profile)
+	routerConnected := s.routerMgr.IsSimulator() || (saved.Configured && (saved.Username != "" || saved.HasPassword))
+
 	s.mu.RLock()
 	lastScan := s.lastScanAt
 	s.mu.RUnlock()
 
 	resp := map[string]any{
-		"version":     AppVersion,
-		"simulator":   s.routerMgr.IsSimulator(),
-		"filterMode":  mode,
-		"counts":      counts,
-		"devices":     devices,
-		"events":      events,
-		"updatedAt":   updatedAt,
-		"lastScanAt":  lastScan,
-		"network":     s.netInfo,
-		"lanUrl":      s.lanBaseURL(),
-		"router":      profile,
-		"routerSaved": s.vault.PublicRouterInfo(),
-		"syncNote":    s.routerMgr.LastSyncNote(),
+		"version":         AppVersion,
+		"simulator":       s.routerMgr.IsSimulator(),
+		"routerConnected": routerConnected,
+		"signals":         signals,
+		"filterMode":      mode,
+		"counts":          counts,
+		"devices":         devices,
+		"events":          events,
+		"updatedAt":       updatedAt,
+		"lastScanAt":      lastScan,
+		"network":         s.netInfo,
+		"lanUrl":          s.lanBaseURL(),
+		"router":          profile,
+		"routerSaved":     saved,
+		"syncNote":        s.routerMgr.LastSyncNote(),
 	}
 	if message != "" {
 		resp["message"] = message

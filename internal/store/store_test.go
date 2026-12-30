@@ -99,10 +99,10 @@ func TestStateAntiLockoutAndUnknownBlocking(t *testing.T) {
 	now := time.Now()
 	newUnknowns, err := st.MergeObservations([]ObservedHost{
 		{MAC: routerMAC, IP: "192.168.100.1", Hostname: "claro-gw", Source: "lan", IsGateway: true},
-		{MAC: hostMAC, IP: "192.168.100.10", Hostname: "DESKTOP-MI-PC", Source: "lan", IsHost: true},
-		{MAC: adminPhoneMAC, IP: "192.168.100.11", Hostname: "iPhone-Admin", Source: "lan", IsAdmin: true},
-		{MAC: intruder1, IP: "192.168.100.25", Hostname: "Redmi-Vecino", Source: "lan"},
-		{MAC: intruder2, IP: "192.168.100.39", Hostname: "", Source: "lan"},
+		{MAC: hostMAC, IP: "192.168.100.10", Hostname: "DESKTOP-MI-PC", Source: "lan", WifiSSID: "MERMA AC", WifiBand: Scope5GHz, IsHost: true},
+		{MAC: adminPhoneMAC, IP: "192.168.100.11", Hostname: "iPhone-Admin", Source: "lan", WifiSSID: "MERMA AC", WifiBand: Scope5GHz, IsAdmin: true},
+		{MAC: intruder1, IP: "192.168.100.25", Hostname: "Redmi-Vecino", Source: "lan", WifiSSID: "MERMA 1", WifiBand: Scope24GHz},
+		{MAC: intruder2, IP: "192.168.100.39", Hostname: "", Source: "lan", WifiSSID: "MERMA AC", WifiBand: Scope5GHz},
 	}, protected, now)
 	if err != nil {
 		t.Fatalf("MergeObservations failed: %v", err)
@@ -111,23 +111,34 @@ func TestStateAntiLockoutAndUnknownBlocking(t *testing.T) {
 		t.Fatalf("expected 2 newly unknown intruders, got %v", newUnknowns)
 	}
 
+	_, _, initCounts, _, _ := st.Snapshot()
+	if initCounts.Band24Online != 1 || initCounts.Band24Unknown != 1 || initCounts.Band5Online != 3 || initCounts.Band5Unknown != 1 {
+		t.Fatalf("unexpected dual-band counts: %+v", initCounts)
+	}
+
 	// Anti-lockout checks.
 	for _, m := range []string{routerMAC, hostMAC, adminPhoneMAC} {
-		if _, err := st.SetBlocked(m, protected); err == nil {
+		if _, err := st.SetBlocked(m, ScopeBoth, protected); err == nil {
 			t.Fatalf("expected anti-lockout error when blocking %s", m)
 		}
 	}
 
-	// Trust intruder1 and then block all remaining unknowns.
-	if _, err := st.SetTrusted(intruder1, "Celular de Ana", "phone", "Familiar"); err != nil {
+	// Trust intruder1 with custom name, then verify 1-click empty-name trust keeps CustomName.
+	if _, err := st.SetTrusted(intruder1, "Celular de Ana", "phone", "Familiar", ScopeBoth); err != nil {
 		t.Fatalf("SetTrusted failed: %v", err)
 	}
-	blocked, err := st.BlockAllUnknowns(protected)
+	if dev, err := st.SetTrusted(intruder1, "", "", "", Scope5GHz); err != nil || dev.CustomName != "Celular de Ana" || dev.PolicyScope != Scope5GHz {
+		t.Fatalf("1-click SetTrusted unexpected result: %+v err=%v", dev, err)
+	}
+	blocked, err := st.BlockAllUnknowns(ScopeBoth, protected)
 	if err != nil {
 		t.Fatalf("BlockAllUnknowns failed: %v", err)
 	}
 	if len(blocked) != 1 || blocked[0] != intruder2 {
 		t.Fatalf("expected only %s blocked, got %v", intruder2, blocked)
+	}
+	if scopes := st.BlockedByMAC(); scopes[intruder2] != ScopeBoth {
+		t.Fatalf("expected blocked scope 'both' for %s, got %+v", intruder2, scopes)
 	}
 
 	// Fortress mode keeps protected devices trusted.
